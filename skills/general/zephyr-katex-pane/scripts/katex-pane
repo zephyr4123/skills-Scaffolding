@@ -1,35 +1,55 @@
 #!/usr/bin/env node
-// zephyr-katex-pane 的开关：在当前 Rex 分栏右边开一个 KaTeX 实时预览，或关掉它。
-//   katex-pane start <markdown 文件> [--ratio 45]   开预览；同一个文件已经开着就复用
-//   katex-pane stop                                 关掉本会话里所有 KaTeX 预览分栏
-//   katex-pane status                               看开着哪些
-// 第三方依赖装在 ~/.cache/zephyr-katex-pane/（按本目录的锁文件），删掉那个目录就是彻底卸载。
+// zephyr-katex-pane 的控制面：在 Rex 右栏开一份一次性 KaTeX 讲稿，配合当前这一轮讲解。
+//   katex-pane start [--ratio 45]   在当前分栏右边开讲稿分栏（已开着就什么也不做）
+//   katex-pane show  < 讲稿.md       用标准输入整份替换讲稿；没开就先开
+//   katex-pane stop                  关掉本会话的讲稿分栏，讲稿和渲染缓存随之删除
+//   katex-pane status                看开着哪个、讲稿多少行
+// 每条命令都顺手回收"主人进程已经不在"的工作目录（见 workspace.js）。
+// 第三方依赖按本 skill 的锁文件装在 ~/.cache/zephyr-katex-pane/，删掉那个目录就是彻底卸载。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const workspace = require('./workspace');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const DEPS_DIR = path.join(os.homedir(), '.cache', 'zephyr-katex-pane');
-const LABEL_PREFIX = 'KaTeX 预览';
+const LABEL = 'KaTeX 讲稿';
+const PASS_ENV = ['KATEX_PANE_ZOOM', 'KATEX_PANE_CHROME', 'KATEX_PANE_LOG'];
+const USAGE = "用法：katex-pane start [--ratio 45] | show <<'EOF' … EOF | stop | status";
 
 function fail(msg) {
   console.error(`katex-pane：${msg}`);
   process.exit(1);
 }
 
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 function rex(args) {
   try {
     return execFileSync('rex', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
-    fail(`rex ${args[0]} ${args[1] || ''} 失败：${(e.stderr || e.message).trim()}`);
+    fail(`rex ${args.slice(0, 2).join(' ')} 失败：${(e.stderr || e.message).trim()}`);
   }
 }
 
-// 只看本会话（rex 默认作用域就是调用者所在会话）里标签以"KaTeX 预览"开头的分栏
-function panes() {
-  return JSON.parse(rex(['block', 'list', '--json'])).blocks.filter((b) => (b.label || '').startsWith(LABEL_PREFIX));
+function requireRex() {
+  if (!process.env.REX_BLOCK) fail('不在 Rex 终端里（没有 REX_BLOCK），没法开分栏');
 }
+
+// 本会话里的讲稿分栏（rex 默认只列调用者所在会话）
+function panes() {
+  return JSON.parse(rex(['block', 'list', '--json'])).blocks.filter((b) => b.label === LABEL);
+}
+
+function sweep() {
+  const removed = workspace.sweep(workspace.ROOT);
+  if (!removed.length) return;
+  const browsers = removed.reduce((n, r) => n + r.browsers, 0);
+  console.error(`katex-pane：回收了 ${removed.length} 个残留工作目录${browsers ? `，结束 ${browsers} 个残留浏览器进程` : ''}`);
+}
+
+const countLines = (text) => (text.trim() ? text.trimEnd().split('\n').length : 0);
 
 // 锁文件变了（或还没装）才重装，平时启动不碰网络
 function ensureDeps() {
@@ -49,58 +69,79 @@ function ensureDeps() {
   }
 }
 
+// 开分栏并等它建好工作目录；返回分栏 id
+function open(ratio) {
+  ensureDeps();
+  const env = [`NODE_PATH=${path.join(DEPS_DIR, 'node_modules')}`];
+  for (const name of PASS_ENV) if (process.env[name]) env.push(`${name}=${process.env[name]}`);
+  const out = rex([
+    'split', '-b', process.env.REX_BLOCK, '--split=right', '--ratio', String(ratio), '--focus=false',
+    '--label', LABEL, ...env.flatMap((e) => ['--env', e]), '--json',
+    '--', process.execPath, path.join(__dirname, 'pane.js'), workspace.ROOT,
+  ]);
+  const id = JSON.parse(out).block_ids[0];
+  const note = workspace.paths(workspace.ROOT, id).note;
+  for (let waited = 0; !fs.existsSync(note); waited += 100) {
+    if (waited > 15000) fail(`讲稿分栏 ${id} 15 秒内没建好工作目录，看右栏里的报错`);
+    sleep(100);
+  }
+  return id;
+}
+
 function start(argv) {
   const args = [...argv];
   let ratio = 45;
-  const ratioAt = args.indexOf('--ratio');
-  if (ratioAt >= 0) {
-    const raw = args.splice(ratioAt, 2)[1];
+  const at = args.indexOf('--ratio');
+  if (at >= 0) {
+    const raw = args.splice(at, 2)[1];
     ratio = Number(raw);
     if (!(ratio > 0 && ratio < 100)) fail(`--ratio 要在 1–99 之间，收到 ${raw}`);
   }
-  if (args.length !== 1 || args[0].startsWith('--')) fail('用法：katex-pane start <markdown 文件> [--ratio 45]');
-  const target = args[0];
-  const file = path.resolve(target);
-  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) fail(`找不到文件 ${file}`);
-  if (!process.env.REX_BLOCK) fail('不在 Rex 终端里（没有 REX_BLOCK），没法开分栏');
-
-  const label = `${LABEL_PREFIX} · ${path.basename(file)}`;
+  if (args.length) fail(USAGE);
+  sweep();
   const existing = panes();
-  if (existing.some((b) => b.label === label)) {
-    console.log(`已经开着：${label}（要重开先 katex-pane stop）`);
-    return;
-  }
-  if (existing.length) rex(['block', 'close', ...existing.map((b) => b.block_id)]); // 换文件：先关旧的，始终只留一个
-  ensureDeps();
-  // 调用方设了 KATEX_PANE_ZOOM / _CHROME / _LOG 就带进分栏（含义见 render.js 开头）
-  const env = [`NODE_PATH=${path.join(DEPS_DIR, 'node_modules')}`];
-  for (const name of ['KATEX_PANE_ZOOM', 'KATEX_PANE_CHROME', 'KATEX_PANE_LOG']) {
-    if (process.env[name]) env.push(`${name}=${process.env[name]}`);
-  }
-  const out = rex([
-    'split', '-b', process.env.REX_BLOCK, '--split=right', '--ratio', String(ratio), '--focus=false',
-    '--label', label, ...env.flatMap((e) => ['--env', e]), '--json',
-    '--', process.execPath, path.join(__dirname, 'render.js'), file,
-  ]);
-  const id = (JSON.parse(out).block_ids || [])[0];
-  console.log(`已开：${label}  ${id}\n文件一改，右栏就显示刚改的那一段；内容长时点进右栏按 j/k 翻页，q 关闭。`);
+  if (existing.length) { console.log(`讲稿分栏已开着：${existing[0].block_id}`); return; }
+  console.log(`已开讲稿分栏：${open(ratio)}\n用 katex-pane show 写讲稿；讲稿长时点进右栏按 j/k 翻页，q 关闭。`);
+}
+
+function show() {
+  if (process.stdin.isTTY) fail(`讲稿从标准输入读：${USAGE}`);
+  const text = fs.readFileSync(0, 'utf8');
+  if (!text.trim()) fail('讲稿是空的，没有替换');
+  sweep();
+  const existing = panes();
+  const id = existing.length ? existing[0].block_id : open(45);
+  workspace.writeNote(workspace.ROOT, id, text);
+  console.log(`讲稿已更新（${countLines(text)} 行）`);
 }
 
 function stop() {
   const existing = panes();
-  if (!existing.length) { console.log('没有开着的 KaTeX 预览'); return; }
-  rex(['block', 'close', ...existing.map((b) => b.block_id)]);
-  console.log(`已关闭 ${existing.length} 个：${existing.map((b) => b.label).join('、')}`);
+  if (existing.length) rex(['block', 'close', ...existing.map((b) => b.block_id)]);
+  // 分栏进程收到 SIGHUP 自己删工作目录；等它删完再回收一遍，确认没有残留
+  const dirs = existing.map((b) => workspace.paths(workspace.ROOT, b.block_id).dir);
+  for (let waited = 0; dirs.some((d) => fs.existsSync(d)) && waited < 5000; waited += 100) sleep(100);
+  sweep();
+  const left = dirs.filter((d) => fs.existsSync(d));
+  if (left.length) fail(`分栏已关，但工作目录还在（主人进程没退？）：${left.join('、')}`);
+  console.log(existing.length ? `已关闭讲稿分栏，讲稿已删除：${existing.map((b) => b.block_id).join('、')}` : '没有开着的讲稿分栏');
 }
 
 function status() {
+  sweep();
   const existing = panes();
-  if (!existing.length) { console.log('没有开着的 KaTeX 预览'); return; }
-  for (const b of existing) console.log(`${b.label}  ${b.block_id}`);
+  if (!existing.length) { console.log('没有开着的讲稿分栏'); return; }
+  for (const b of existing) {
+    const note = workspace.paths(workspace.ROOT, b.block_id).note;
+    const lines = fs.existsSync(note) ? countLines(fs.readFileSync(note, 'utf8')) : 0;
+    console.log(`${b.block_id}  讲稿 ${lines} 行  ${note}`);
+  }
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
+if (['start', 'show', 'stop', 'status'].includes(cmd)) requireRex(); // 每条命令都要和 Rex 打交道
 if (cmd === 'start') start(rest);
-else if (cmd === 'stop') stop();
-else if (cmd === 'status') status();
-else fail('用法：katex-pane start <markdown 文件> [--ratio 45] | stop | status');
+else if (cmd === 'show' && !rest.length) show();
+else if (cmd === 'stop' && !rest.length) stop();
+else if (cmd === 'status' && !rest.length) status();
+else fail(USAGE);

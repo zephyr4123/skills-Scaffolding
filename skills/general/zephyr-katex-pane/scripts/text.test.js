@@ -1,44 +1,8 @@
-// 跑法：node --test skills/general/zephyr-katex-pane/scripts/
+// 跑法：node --test skills/general/zephyr-katex-pane/scripts/text.test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { changedSlice, lastSection, protectMath, restoreMath, fitWidth } = require('./text');
-
-const doc = ['# 第 1 课', '', '旧段落', '', '## 小节', '', '第一行', '第二行', ''].join('\n');
-
-test('在小节末尾追加一段：只显示新段落，前面补上小节标题', () => {
-  const next = doc.replace('第二行\n', '第二行\n\n新加的 $x^2$\n');
-  assert.strictEqual(changedSlice(doc, next), '## 小节\n\n新加的 $x^2$');
-});
-
-test('改了段落里某一行：显示整段（向上、向下都扩到空行）', () => {
-  assert.strictEqual(changedSlice(doc, doc.replace('第一行', '第一行（改）')), '## 小节\n\n第一行（改）\n第二行');
-  assert.strictEqual(changedSlice(doc, doc.replace('第二行', '第二行（改）')), '## 小节\n\n第一行\n第二行（改）');
-});
-
-test('改动的就是标题：不重复补标题', () => {
-  const next = doc.replace('## 小节', '## 小节（改）');
-  assert.strictEqual(changedSlice(doc, next), '## 小节（改）');
-});
-
-test('只删不增、完全没变、或只加了空行：返回 null', () => {
-  assert.strictEqual(changedSlice(doc, doc.replace('旧段落\n\n', '')), null);
-  assert.strictEqual(changedSlice(doc, doc), null);
-  assert.strictEqual(changedSlice(doc, doc + '\n\n'), null);
-});
-
-test('文件开头、上面没有标题：原样返回改动段', () => {
-  assert.strictEqual(changedSlice('', '没有标题的一段'), '没有标题的一段');
-});
-
-test('旧版本少了末尾换行：只算真正改动的段落，不把后半截全当改动', () => {
-  const tail = ['', '## 后面的小节', '', '没动过的内容', ''].join('\n');
-  const next = doc.replace('第二行\n', '第二行\n\n新加的一段\n') + tail;
-  assert.strictEqual(changedSlice((doc + tail).trimEnd(), next), '## 小节\n\n新加的一段');
-});
-
-test('lastSection 取最后一个标题到末尾', () => {
-  assert.strictEqual(lastSection(doc), '## 小节\n\n第一行\n第二行\n');
-});
+const { protectMath, restoreMath, firstHeading, fitWidth } = require('./text');
+const { parseSize } = require('./screen');
 
 test('protectMath：行内与独立公式交给渲染函数，下划线不留给 markdown', () => {
   const calls = [];
@@ -58,8 +22,21 @@ test('protectMath：代码块和行内代码里的 $ 不当公式', () => {
   assert.strictEqual(body, '`echo $A $B` 和\n```\necho $PATH $x$\n```\n真公式 @@MATH0@@');
 });
 
+test('firstHeading：取第一个标题；没有标题返回空串', () => {
+  assert.strictEqual(firstHeading('前言\n\n### 谱半径 $\\rho(A)$\n\n## 第二个'), '谱半径 $\\rho(A)$');
+  assert.strictEqual(firstHeading('只有正文 #不是标题'), '');
+});
+
 test('fitWidth：中文占两列，超宽截断', () => {
   assert.strictEqual(fitWidth('ab谱半径', 6), 'ab谱半');
   assert.strictEqual(fitWidth('ab谱半径', 5), 'ab谱');
   assert.strictEqual(fitWidth('abc', 10), 'abc');
+});
+
+test('parseSize：认出格子像素与行列回答，只在真变了时报 changed；普通按键不算', () => {
+  const term = { cellW: 8, cellH: 16, cols: 80, rows: 24 };
+  assert.deepStrictEqual(parseSize('\x1b[6;45;20t\x1b[8;45;81t', term), { matched: true, changed: true });
+  assert.deepStrictEqual(term, { cellW: 20, cellH: 45, cols: 81, rows: 45 });
+  assert.deepStrictEqual(parseSize('\x1b[8;45;81t', term), { matched: true, changed: false });
+  assert.deepStrictEqual(parseSize('j', term), { matched: false, changed: false });
 });
