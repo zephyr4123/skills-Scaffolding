@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// zephyr-katex-pane 的开关：在当前 Rex 分栏右边开一个 KaTeX 实时预览，或关掉它。
+//   katex-pane start <markdown 文件> [--ratio 45]   开预览；同一个文件已经开着就复用
+//   katex-pane stop                                 关掉本会话里所有 KaTeX 预览分栏
+//   katex-pane status                               看开着哪些
+// 第三方依赖装在 ~/.cache/zephyr-katex-pane/（按本目录的锁文件），删掉那个目录就是彻底卸载。
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const SKILL_DIR = path.resolve(__dirname, '..');
+const DEPS_DIR = path.join(os.homedir(), '.cache', 'zephyr-katex-pane');
+const LABEL_PREFIX = 'KaTeX 预览';
+
+function fail(msg) {
+  console.error(`katex-pane：${msg}`);
+  process.exit(1);
+}
+
+function rex(args) {
+  try {
+    return execFileSync('rex', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    fail(`rex ${args[0]} ${args[1] || ''} 失败：${(e.stderr || e.message).trim()}`);
+  }
+}
+
+// 只看本会话（rex 默认作用域就是调用者所在会话）里标签以"KaTeX 预览"开头的分栏
+function panes() {
+  return JSON.parse(rex(['block', 'list', '--json'])).blocks.filter((b) => (b.label || '').startsWith(LABEL_PREFIX));
+}
+
+// 锁文件变了（或还没装）才重装，平时启动不碰网络
+function ensureDeps() {
+  const lock = fs.readFileSync(path.join(SKILL_DIR, 'package-lock.json'), 'utf8');
+  const installedLock = path.join(DEPS_DIR, 'package-lock.json');
+  const fresh = fs.existsSync(path.join(DEPS_DIR, 'node_modules')) && fs.existsSync(installedLock)
+    && fs.readFileSync(installedLock, 'utf8') === lock;
+  if (fresh) return;
+  console.error(`katex-pane：首次使用或依赖有更新，安装到 ${DEPS_DIR} …`);
+  fs.mkdirSync(DEPS_DIR, { recursive: true });
+  fs.copyFileSync(path.join(SKILL_DIR, 'package.json'), path.join(DEPS_DIR, 'package.json'));
+  fs.writeFileSync(installedLock, lock);
+  const r = spawnSync('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: DEPS_DIR, stdio: ['ignore', 2, 2] });
+  if (r.error || r.status !== 0) {
+    fs.rmSync(installedLock, { force: true }); // 装失败就别留下"已装好"的标记，下次重试
+    fail(`npm ci 失败（${r.error ? r.error.message : `退出码 ${r.status}`}），在 ${DEPS_DIR} 手动跑 npm ci 看完整报错`);
+  }
+}
+
+function start(argv) {
+  const args = [...argv];
+  let ratio = 45;
+  const ratioAt = args.indexOf('--ratio');
+  if (ratioAt >= 0) {
+    const raw = args.splice(ratioAt, 2)[1];
+    ratio = Number(raw);
+    if (!(ratio > 0 && ratio < 100)) fail(`--ratio 要在 1–99 之间，收到 ${raw}`);
+  }
+  if (args.length !== 1 || args[0].startsWith('--')) fail('用法：katex-pane start <markdown 文件> [--ratio 45]');
+  const target = args[0];
+  const file = path.resolve(target);
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) fail(`找不到文件 ${file}`);
+  if (!process.env.REX_BLOCK) fail('不在 Rex 终端里（没有 REX_BLOCK），没法开分栏');
+
+  const label = `${LABEL_PREFIX} · ${path.basename(file)}`;
+  const existing = panes();
+  if (existing.some((b) => b.label === label)) {
+    console.log(`已经开着：${label}（要重开先 katex-pane stop）`);
+    return;
+  }
+  if (existing.length) rex(['block', 'close', ...existing.map((b) => b.block_id)]); // 换文件：先关旧的，始终只留一个
+  ensureDeps();
+  // 调用方设了 KATEX_PANE_ZOOM / _CHROME / _LOG 就带进分栏（含义见 render.js 开头）
+  const env = [`NODE_PATH=${path.join(DEPS_DIR, 'node_modules')}`];
+  for (const name of ['KATEX_PANE_ZOOM', 'KATEX_PANE_CHROME', 'KATEX_PANE_LOG']) {
+    if (process.env[name]) env.push(`${name}=${process.env[name]}`);
+  }
+  const out = rex([
+    'split', '-b', process.env.REX_BLOCK, '--split=right', '--ratio', String(ratio), '--focus=false',
+    '--label', label, ...env.flatMap((e) => ['--env', e]), '--json',
+    '--', process.execPath, path.join(__dirname, 'render.js'), file,
+  ]);
+  const id = (JSON.parse(out).block_ids || [])[0];
+  console.log(`已开：${label}  ${id}\n文件一改，右栏就显示刚改的那一段；内容长时点进右栏按 j/k 翻页，q 关闭。`);
+}
+
+function stop() {
+  const existing = panes();
+  if (!existing.length) { console.log('没有开着的 KaTeX 预览'); return; }
+  rex(['block', 'close', ...existing.map((b) => b.block_id)]);
+  console.log(`已关闭 ${existing.length} 个：${existing.map((b) => b.label).join('、')}`);
+}
+
+function status() {
+  const existing = panes();
+  if (!existing.length) { console.log('没有开着的 KaTeX 预览'); return; }
+  for (const b of existing) console.log(`${b.label}  ${b.block_id}`);
+}
+
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === 'start') start(rest);
+else if (cmd === 'stop') stop();
+else if (cmd === 'status') status();
+else fail('用法：katex-pane start <markdown 文件> [--ratio 45] | stop | status');

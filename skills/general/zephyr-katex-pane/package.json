@@ -1,0 +1,14 @@
+{
+  "name": "zephyr-katex-pane",
+  "private": true,
+  "description": "Rex 分栏里的 KaTeX 实时预览；依赖由 scripts/katex-pane 装到 ~/.cache/zephyr-katex-pane/",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test scripts/"
+  },
+  "dependencies": {
+    "katex": "0.19.1",
+    "markdown-it": "15.0.3",
+    "playwright-core": "1.65.2"
+  }
+}
