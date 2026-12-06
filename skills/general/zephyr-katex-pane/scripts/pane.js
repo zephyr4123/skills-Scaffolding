@@ -107,7 +107,8 @@ async function main() {
         // 停在最新一节的第一页：追加一节后直接看到新内容，往前翻还能看到前面的
         const latest = pages[pages.length - 1].section;
         idx = pages.findIndex((p) => p.section === latest);
-        title = `${new Date().toLocaleTimeString()}  ${firstHeading(text)}`;
+        // 标题取最新一节的：讲稿是一节节追加的，状态栏该说现在讲到哪
+        title = `${new Date().toLocaleTimeString()}  ${firstHeading(text.slice(text.lastIndexOf('\n---\n') + 1))}`;
         log('rendered', { term: { ...term }, pages: pages.length, ms: Date.now() - started });
         draw();
       } while (again);
