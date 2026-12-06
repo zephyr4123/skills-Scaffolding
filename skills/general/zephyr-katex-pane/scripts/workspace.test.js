@@ -34,6 +34,17 @@ test('writeNote：整份替换，不留临时文件；目录不在就报错', ()
   fs.rmSync(root, { recursive: true });
 });
 
+test('readNote：读到当前讲稿；目录不在就报错', () => {
+  const root = freshRoot();
+  ws.create(root, ID);
+  assert.strictEqual(ws.readNote(root, ID), '');
+  ws.writeNote(root, ID, '第一节');
+  assert.strictEqual(ws.readNote(root, ID), '第一节');
+  ws.remove(root, ID);
+  assert.throws(() => ws.readNote(root, ID), /讲稿目录不存在/);
+  fs.rmSync(root, { recursive: true });
+});
+
 test('remove：整个目录消失，重复删不报错', () => {
   const root = freshRoot();
   const p = ws.create(root, ID);

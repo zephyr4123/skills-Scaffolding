@@ -102,9 +102,11 @@ async function main() {
         const rowCss = (ZOOM * term.cellH) / term.cellW; // 终端一行对应多少 CSS 像素
         const pageCss = Math.floor(Math.max(4, term.rows - 1) * rowCss); // 留一行给状态栏
         const started = Date.now();
-        const shots = await shooter.shoot(toHtml(text, cssWidth), cssWidth, pageCss);
-        pages = shots.map((s) => ({ png: s.png, rows: Math.max(1, Math.round(s.heightCss / rowCss)) }));
-        idx = 0;
+        const shots = await shooter.shoot(toHtml(text, cssWidth), cssWidth, pageCss, 'hr');
+        pages = shots.map((s) => ({ png: s.png, rows: Math.max(1, Math.round(s.heightCss / rowCss)), section: s.section }));
+        // 停在最新一节的第一页：追加一节后直接看到新内容，往前翻还能看到前面的
+        const latest = pages[pages.length - 1].section;
+        idx = pages.findIndex((p) => p.section === latest);
         title = `${new Date().toLocaleTimeString()}  ${firstHeading(text)}`;
         log('rendered', { term: { ...term }, pages: pages.length, ms: Date.now() - started });
         draw();

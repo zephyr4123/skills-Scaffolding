@@ -40,6 +40,12 @@ function remove(root, blockId) {
   fs.rmSync(paths(root, blockId).dir, { recursive: true, force: true });
 }
 
+function readNote(root, blockId) {
+  const p = paths(root, blockId);
+  if (!fs.existsSync(p.dir)) throw new Error('讲稿目录不存在：预览分栏没开，或已经关了');
+  return fs.readFileSync(p.note, 'utf8');
+}
+
 // 整份替换讲稿：先写同目录临时文件再改名，分栏不会读到写了一半的内容，旧讲稿随改名消失
 function writeNote(root, blockId, text) {
   const p = paths(root, blockId);
@@ -105,4 +111,4 @@ function sweep(root, { now = Date.now() } = {}) {
   return removed;
 }
 
-module.exports = { ROOT, GRACE_MS, paths, create, remove, writeNote, sweep };
+module.exports = { ROOT, GRACE_MS, paths, create, remove, readNote, writeNote, sweep };

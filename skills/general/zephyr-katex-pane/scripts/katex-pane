@@ -16,7 +16,7 @@ const SKILL_DIR = path.resolve(__dirname, '..');
 const DEPS_DIR = path.join(os.homedir(), '.cache', 'zephyr-katex-pane');
 const LABEL = 'KaTeX 讲稿';
 const PASS_ENV = ['KATEX_PANE_ZOOM', 'KATEX_PANE_CHROME', 'KATEX_PANE_LOG'];
-const USAGE = "用法：katex-pane start [--ratio 45] | show <<'EOF' … EOF | stop | status";
+const USAGE = "用法：katex-pane start [--ratio 45] | show <<'EOF' … EOF（整份替换）| add <<'EOF' … EOF（追加一节）| stop | status";
 
 function fail(msg) {
   console.error(`katex-pane：${msg}`);
@@ -104,15 +104,20 @@ function start(argv) {
   console.log(`已开讲稿分栏：${open(ratio)}\n用 katex-pane show 写讲稿；讲稿长时点进右栏按 j/k 翻页，q 关闭。`);
 }
 
-function show() {
+// 追加时用分隔线隔开；右栏在分隔线处换页，并停在最新一节
+const joinNote = (old, text) => (old.trim() ? `${old.trimEnd()}\n\n---\n\n${text}` : text);
+
+// show 整份替换（换一课、换话题）；add 追加一节（同一课的下一点、临时插问），只需传新的一节
+function write(append) {
   if (process.stdin.isTTY) fail(`讲稿从标准输入读：${USAGE}`);
   const text = fs.readFileSync(0, 'utf8');
-  if (!text.trim()) fail('讲稿是空的，没有替换');
+  if (!text.trim()) fail(append ? '要追加的内容是空的，讲稿没动' : '讲稿是空的，没有替换');
   sweep();
   const existing = panes();
   const id = existing.length ? existing[0].block_id : open(45);
-  workspace.writeNote(workspace.ROOT, id, text);
-  console.log(`讲稿已更新（${countLines(text)} 行）`);
+  const body = append ? joinNote(workspace.readNote(workspace.ROOT, id), text) : text;
+  workspace.writeNote(workspace.ROOT, id, body);
+  console.log(append ? `讲稿已追加 ${countLines(text)} 行（共 ${countLines(body)} 行）` : `讲稿已更新（${countLines(text)} 行）`);
 }
 
 function stop() {
@@ -139,9 +144,10 @@ function status() {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-if (['start', 'show', 'stop', 'status'].includes(cmd)) requireRex(); // 每条命令都要和 Rex 打交道
+if (['start', 'show', 'add', 'stop', 'status'].includes(cmd)) requireRex(); // 每条命令都要和 Rex 打交道
 if (cmd === 'start') start(rest);
-else if (cmd === 'show' && !rest.length) show();
+else if (cmd === 'show' && !rest.length) write(false);
+else if (cmd === 'add' && !rest.length) write(true);
 else if (cmd === 'stop' && !rest.length) stop();
 else if (cmd === 'status' && !rest.length) status();
 else fail(USAGE);

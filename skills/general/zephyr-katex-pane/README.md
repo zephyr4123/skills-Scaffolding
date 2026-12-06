@@ -1,6 +1,6 @@
 # zephyr-katex-pane
 
-> Rex 终端右栏里的一次性 KaTeX 讲稿：agent 每轮讲解写一份，右栏立刻排好版显示，下一轮整份替换；关掉即全删。
+> Rex 终端右栏里的一次性 KaTeX 讲稿：一课一份，讲到下一点就追加一节，换课才整份替换；关掉即全删。
 
 ## 问题陈述
 
@@ -8,28 +8,32 @@
 
 ## 解决方案
 
-右栏显示一份**讲稿**——配合当前这一轮讲解的公式、推导、小表格。讲稿只有一份，每次整份替换；它和它的渲染缓存、无头浏览器都归右栏进程所有，进程退出就全部删除，像一次垃圾回收。
+右栏显示一份**讲稿**——配合当前这一课讲解的公式、推导、例子。讲稿只有一份：同一课里追加一节，换课整份替换；它和它的渲染缓存、无头浏览器都归右栏进程所有，进程退出就全部删除，像一次垃圾回收。
 
 ```bash
-scripts/katex-pane show <<'NOTE'     # 写讲稿（没开右栏就先开）
+scripts/katex-pane show <<'NOTE'     # 整份替换（没开右栏就先开）
 $$\rho(A)\le\|A\|$$
+NOTE
+scripts/katex-pane add <<'NOTE'      # 追加一节，右栏停在新一节
+$$\|A\|_2=\sqrt{\rho(A^HA)}$$
 NOTE
 scripts/katex-pane status            # 查
 scripts/katex-pane stop              # 关，讲稿与缓存全删
-node --test scripts/text.test.js scripts/workspace.test.js   # 单测（不需要装依赖）
+node --test scripts/*.test.js       # 单测（不需要装依赖）
 ```
 
 ## 模块
 
-依赖只朝一个方向：`katex-pane → workspace`；`pane → workspace / screen / typeset / shooter / text`；`typeset、screen → text`。
+依赖只朝一个方向：`katex-pane → workspace`；`pane → workspace / screen / typeset / shooter / text`；`typeset、screen → text`；`shooter → paging`。
 
 | 文件 | 只管一件事 | 不知道 |
 |---|---|---|
-| `scripts/katex-pane` | 控制面：开、关、写讲稿、查状态；每条命令顺手回收残留 | 怎么渲染 |
-| `scripts/workspace.js` | 生命周期：工作目录的建、删、整份替换讲稿、按主人进程回收（含残留浏览器） | Rex、终端、讲稿内容 |
+| `scripts/katex-pane` | 控制面：开、关、整份替换或追加讲稿、查状态；每条命令顺手回收残留 | 怎么渲染 |
+| `scripts/workspace.js` | 生命周期：工作目录的建、删、读与整份替换讲稿、按主人进程回收（含残留浏览器） | Rex、终端、讲稿内容 |
 | `scripts/pane.js` | 右栏进程：工作目录的唯一主人，盯讲稿、串起排版 → 截图 → 显示，任何退出路径都清理 | — |
 | `scripts/typeset.js` | 讲稿 markdown → 一页 HTML（KaTeX + markdown-it） | 文件、浏览器 |
-| `scripts/shooter.js` | 无头 Chrome：HTML → 按高度切好的 PNG | 讲稿、终端 |
+| `scripts/shooter.js` | 无头 Chrome：HTML → 按高度切好的 PNG，指定元素处强制换页 | 讲稿、终端 |
+| `scripts/paging.js` | 纯计算：总高度、页高、分节位置 → 截图区间 | 一切外部 |
 | `scripts/screen.js` | 终端：问尺寸、kitty 图形协议画图、读按键、复原 | 讲稿、浏览器 |
 | `scripts/text.js` | 纯文本：公式保护、取标题、按显示宽度截断 | 一切外部 |
 
@@ -37,7 +41,8 @@ node --test scripts/text.test.js scripts/workspace.test.js   # 单测（不需�
 
 | 决策 | 选择 | 原因 | 替代方案 |
 |------|------|------|----------|
-| 右栏显示什么 | 一份一次性讲稿，每次整份替换 | 讲稿配合"这一刻"的讲解；整份替换不用猜改了哪段，也没有历史可积累 | 盯讲义显示刚改的那段（v1，见下） |
+| 右栏显示什么 | 一份一次性讲稿，一课一份 | 讲稿配合当前这一课的讲解；不靠比对猜改了哪段，换课即清空，没有历史可积累 | 盯讲义显示刚改的那段（v1，见下） |
+| 讲稿怎么长 | `add` 追加一节（分隔线隔开），右栏在分隔线处换页并停在最新一节 | 每轮只传新的一节，省额度；临时插问不会冲掉前面讲的 | 每轮 `show` 整份重写（试用后用户指出费额度、插问一来前面全没了） |
 | 生命周期归谁 | 右栏进程是工作目录的唯一主人，`owner` 记进程号 | 一个目录 = 一次预览的全部痕迹，删目录即回收；判活只看进程，不依赖 Rex（Rex 不能跨会话列分栏） | 状态文件放在外面、或问 Rex 分栏在不在 |
 | 强杀后的浏览器 | 浏览器配置目录放进工作目录，回收时按 `--user-data-dir=<路径>` 结束残留进程 | 实测主人进程被 `kill -9` 后无头 Chrome 不会跟着退（留下 4 个进程），只能按配置目录认领 | 指望管道断开浏览器自退（实测不成立） |
 | 怎么在终端里显示公式 | 截图 + kitty 图形协议 | Rex 分栏只有终端、文件、隧道几种，没有网页分栏；图片是唯一能和 KaTeX 排版一致的办法 | 转 Unicode 文字（分式、矩阵只能拼字符）；开浏览器窗口（离开终端） |

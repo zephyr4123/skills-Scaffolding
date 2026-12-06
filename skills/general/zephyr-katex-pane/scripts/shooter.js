@@ -3,6 +3,7 @@
 // 随工作目录一起回收；浏览器进程因此也能按配置目录认领（见 workspace.sweep）。
 const fs = require('fs');
 const { chromium } = require('playwright-core');
+const { pageRanges } = require('./paging');
 
 const DPR = 2;
 
@@ -19,16 +20,19 @@ async function openShooter(pagePath, profileDir) {
   }
   const page = context.pages()[0] || (await context.newPage());
   return {
-    async shoot(html, cssWidth, pageCss) {
+    // breakSelector：匹配到的元素处强制换页（讲稿用分隔线分节）；每张图带上它属于第几节
+    async shoot(html, cssWidth, pageCss, breakSelector) {
       fs.writeFileSync(pagePath, html);
       await page.setViewportSize({ width: cssWidth, height: pageCss });
       await page.goto('file://' + pagePath);
       await page.evaluate(() => document.fonts.ready);
-      const total = await page.evaluate(() => document.documentElement.scrollHeight);
+      const { total, breaks } = await page.evaluate((sel) => ({
+        total: document.documentElement.scrollHeight,
+        breaks: sel ? [...document.querySelectorAll(sel)].map((el) => Math.floor(el.getBoundingClientRect().top + window.scrollY)) : [],
+      }), breakSelector);
       const shots = [];
-      for (let y = 0; y < total; y += pageCss) {
-        const height = Math.min(pageCss, total - y);
-        shots.push({ png: await page.screenshot({ fullPage: true, clip: { x: 0, y, width: cssWidth, height } }), heightCss: height });
+      for (const { y, height, section } of pageRanges(total, pageCss, breaks)) {
+        shots.push({ png: await page.screenshot({ fullPage: true, clip: { x: 0, y, width: cssWidth, height } }), heightCss: height, section });
       }
       return shots;
     },
