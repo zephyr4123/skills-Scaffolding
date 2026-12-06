@@ -26,10 +26,18 @@ const KATEX_CSS = 'file://' + require.resolve('katex/dist/katex.min.css');
 const TMP_HTML = path.join(os.tmpdir(), `zephyr-katex-pane-${process.pid}.html`);
 const md = MarkdownIt({ html: true });
 
+// 日志只为排查；写不进（比如日志目录被清掉）不能拖垮渲染：停掉日志，原因放到状态栏
+let logPath = process.env.KATEX_PANE_LOG;
+let logError = '';
 function log(event, data) {
-  if (!process.env.KATEX_PANE_LOG) return;
+  if (!logPath) return;
   const line = JSON.stringify({ t: new Date().toISOString(), pid: process.pid, file, event, ...data });
-  fs.appendFileSync(process.env.KATEX_PANE_LOG, line + '\n');
+  try {
+    fs.appendFileSync(logPath, line + '\n');
+  } catch (e) {
+    logError = `⚠ 日志已停：${e.code || e.message} `;
+    logPath = '';
+  }
 }
 
 function renderMarkdown(src) {
@@ -128,7 +136,7 @@ async function main() {
   function draw() {
     if (!pages.length) return;
     const nav = pages.length > 1 ? `[${idx + 1}/${pages.length} j/k翻页] ` : '';
-    showImage(pages[idx].png, term.cols, pages[idx].rows, fitWidth(`${notice}${nav}${title}`, term.cols - 1));
+    showImage(pages[idx].png, term.cols, pages[idx].rows, fitWidth(`${logError}${notice}${nav}${title}`, term.cols - 1));
   }
 
   async function render(slice) {
@@ -155,8 +163,8 @@ async function main() {
       idx = 0;
       notice = '';
       title = `${new Date().toLocaleTimeString()}  ${(slice.split('\n').find(isHeading) || '').replace(/^#+ /, '')}`;
+      log('rendered', { term: { ...term }, pages: next.length, ms: Date.now() - started }); // 先记日志：写失败的提示要在这次画出来
       draw();
-      log('rendered', { term: { ...term }, pages: next.length, ms: Date.now() - started });
     } catch (e) {
       log('render-failed', { error: e.message, term: { ...term } });
       process.stdout.write(`\r\n渲染失败：${e.message}\r\n`);
