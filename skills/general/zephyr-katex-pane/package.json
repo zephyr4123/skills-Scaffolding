@@ -1,10 +1,10 @@
 {
   "name": "zephyr-katex-pane",
   "private": true,
-  "description": "Rex 分栏里的 KaTeX 实时预览；依赖由 scripts/katex-pane 装到 ~/.cache/zephyr-katex-pane/",
+  "description": "Rex 右栏里的一次性 KaTeX 讲稿；依赖由 scripts/katex-pane 装到 ~/.cache/zephyr-katex-pane/",
   "license": "MIT",
   "scripts": {
-    "test": "node --test scripts/"
+    "test": "node --test scripts/text.test.js scripts/workspace.test.js"
   },
   "dependencies": {
     "katex": "0.19.1",

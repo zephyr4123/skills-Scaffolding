@@ -15,7 +15,7 @@ metadata:
 - **Multica 记忆读取**（把 workspace 的 issue 网络 / 结论 / 轨迹 / 成本读全读透，只读）：`zephyr-multica-read`
 - **多 agent Workflow 编排**（有份量的多步工程活，决定何时上编排、选什么形状；长跑 workflow 卡住或大批失败也走它）：`zephyr-workflow-orchestration` ⚙️CC
 - **让外部长任务跑完来找你**（CI、部署、远程队列这类不会主动通知的活；"静默≠正常"的哨兵纪律）：`zephyr-background-watch` ⚙️CC
-- **在 Rex 终端里讲解 / 撰写带 LaTeX 公式的 markdown**（讲义、推导、习题解答；用户说公式渲染不出来、要右栏预览）：`zephyr-katex-pane`（`scripts/katex-pane start <文件>` 在右栏开 KaTeX 实时预览，讲解照常写进文件；`stop` 收尾）
+- **在 Rex 终端里讲数学、推导、带公式的习题**（用户说公式渲染不出来、要右边显示公式）：`zephyr-katex-pane`（每轮讲解用 `scripts/katex-pane show <<'NOTE' … NOTE` 把这一刻要看的公式整份写进右栏讲稿，回复里写文字说明；`stop` 收尾，讲稿与缓存全删）
 - **去 AI 腔、加人味**（编辑 AI 生成的文稿）：`humanizer` ⚙️CC（30 种 AI 写作特征检测改写）
 - **给新项目装上这套红线和记忆**（用户说"安装 zephyr-scaffold-init 脚手架"）：`zephyr-scaffold-init`
 
