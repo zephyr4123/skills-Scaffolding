@@ -18,19 +18,26 @@ function parseSize(input, term) {
 }
 
 function createScreen({ onKey, onResize }) {
-  const term = { cellW: 8, cellH: 16, cols: process.stdout.columns || 80, rows: process.stdout.rows || 24 };
+  // known：终端回答过尺寸没有。新分栏刚建好时还没接上显示端，前几次问可能没人答，按默认值排会闪一下错版
+  const term = { cellW: 8, cellH: 16, cols: process.stdout.columns || 80, rows: process.stdout.rows || 24, known: false };
   const ask = () => process.stdout.write(SIZE_QUERY);
   if (process.stdin.isTTY) process.stdin.setRawMode(true); // raw 模式：单键翻页；Ctrl-C 也变成普通按键，由 onKey 处理
   process.stdin.resume();
   process.stdin.on('data', (d) => {
     const input = d.toString('latin1');
     const size = parseSize(input, term);
-    if (size.matched) { if (size.changed) onResize(); return; }
+    if (size.matched) {
+      const first = !term.known;
+      term.known = true;
+      if (first) { clearInterval(timer); timer = setInterval(ask, 2000); }
+      if (size.changed || first) onResize();
+      return;
+    }
     onKey(input);
   });
-  // 拖动分栏改大小时不一定收得到 SIGWINCH，所以每 2 秒也问一次
+  // 拿到第一次回答前每 0.2 秒问一次；之后拖动分栏改大小不一定收得到 SIGWINCH，所以每 2 秒再问
   process.on('SIGWINCH', ask);
-  const timer = setInterval(ask, 2000);
+  let timer = setInterval(ask, 200);
   ask();
 
   const statusLine = (text) => `\x1b[2m${fitWidth(text, term.cols - 1)}\x1b[0m\r\n`;

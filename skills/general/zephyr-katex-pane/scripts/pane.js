@@ -80,8 +80,12 @@ async function main() {
   };
 
   // 讲稿每次都整份重读、整份重画；上一版的图随 pages 被替换而丢弃，终端里的旧图画新图前先删
+  // 终端答过尺寸才排版；终端一直不答（不支持这类查询）就等满 3 秒按默认尺寸排
+  const startedAt = Date.now();
+  const SIZE_WAIT_MS = 3000;
   async function refresh() {
     if (!shooter) return;
+    if (!screen.term.known && Date.now() - startedAt < SIZE_WAIT_MS) return;
     if (rendering) { again = true; return; }
     rendering = true;
     try {
@@ -121,7 +125,7 @@ async function main() {
     await shooter.close().catch((e) => log('browser-close-failed', { error: e.message }));
   };
 
-  await new Promise((r) => setTimeout(r, 300)); // 给终端一点时间回答尺寸，免得第一张按默认尺寸排
+  setTimeout(() => { if (!pages.length) refresh(); }, SIZE_WAIT_MS); // 兜底：终端一直不答尺寸也要显示
   await refresh();
   fs.watchFile(ws.note, { interval: 300 }, refresh);
 }
