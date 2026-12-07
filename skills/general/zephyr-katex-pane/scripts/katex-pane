@@ -5,7 +5,7 @@
 //   katex-pane stop                  关掉本会话的讲稿分栏，讲稿和渲染缓存随之删除
 //   katex-pane status                看开着哪个、讲稿多少行
 // 每条命令都顺手回收"主人进程已经不在"的工作目录（见 workspace.js）。
-// 第三方依赖按本 skill 的锁文件装在 ~/.cache/zephyr-katex-pane/，删掉那个目录就是彻底卸载。
+// 第三方依赖按本 skill 的锁文件装在 ~/.cache/zephyr-katex-pane/，无头浏览器下载到它下面的 browsers/；删掉那个目录就是彻底卸载。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -14,6 +14,7 @@ const workspace = require('./workspace');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const DEPS_DIR = path.join(os.homedir(), '.cache', 'zephyr-katex-pane');
+const BROWSERS_DIR = path.join(DEPS_DIR, 'browsers');
 const LABEL = 'KaTeX 讲稿';
 const PASS_ENV = ['KATEX_PANE_ZOOM', 'KATEX_PANE_CHROME', 'KATEX_PANE_LOG'];
 const USAGE = "用法：katex-pane start [--ratio 45] | show <<'EOF' … EOF（整份替换）| add <<'EOF' … EOF（追加一节）| stop | status";
@@ -69,10 +70,32 @@ function ensureDeps() {
   }
 }
 
+// 无头浏览器用 Playwright 配套的 chrome-headless-shell，装在本 skill 的缓存目录里，不借用本机 Google Chrome：
+// macOS 会把借用的无头进程登记成"Google Chrome"这个 App，用户点 Dock 图标只会激活它，没有窗口，看起来打不开。
+// 用户自己指定了浏览器（KATEX_PANE_CHROME）就不下载。
+function ensureBrowser() {
+  if (process.env.KATEX_PANE_CHROME) return;
+  const playwright = path.join(DEPS_DIR, 'node_modules', 'playwright-core');
+  const { browsers } = JSON.parse(fs.readFileSync(path.join(playwright, 'browsers.json'), 'utf8'));
+  const shell = browsers.find((b) => b.name === 'chromium-headless-shell');
+  // 目录名和完成标记是 Playwright 的安装约定；约定变了只会多跑一次幂等的 install，不会把没装好的当成装好了
+  if (shell && fs.existsSync(path.join(BROWSERS_DIR, `chromium_headless_shell-${shell.revision}`, 'INSTALLATION_COMPLETE'))) return;
+  console.error(`katex-pane：下载无头浏览器（约 200MB，只需一次）到 ${BROWSERS_DIR} …`);
+  // 浏览器目录是本 skill 独占的，install 顺手删掉旧版本也只删自己的
+  const r = spawnSync(process.execPath, [path.join(playwright, 'cli.js'), 'install', '--no-progress', 'chromium-headless-shell'], {
+    cwd: DEPS_DIR, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: BROWSERS_DIR }, stdio: ['ignore', 2, 2],
+  });
+  if (r.error || r.status !== 0) {
+    fail(`无头浏览器下载失败（${r.error ? r.error.message : `退出码 ${r.status}`}），在 ${DEPS_DIR} 手动跑 `
+      + `PLAYWRIGHT_BROWSERS_PATH=${BROWSERS_DIR} node node_modules/playwright-core/cli.js install chromium-headless-shell 看完整报错`);
+  }
+}
+
 // 开分栏并等它建好工作目录；返回分栏 id
 function open(ratio) {
   ensureDeps();
-  const env = [`NODE_PATH=${path.join(DEPS_DIR, 'node_modules')}`];
+  ensureBrowser();
+  const env = [`NODE_PATH=${path.join(DEPS_DIR, 'node_modules')}`, `PLAYWRIGHT_BROWSERS_PATH=${BROWSERS_DIR}`];
   for (const name of PASS_ENV) if (process.env[name]) env.push(`${name}=${process.env[name]}`);
   const out = rex([
     'split', '-b', process.env.REX_BLOCK, '--split=right', '--ratio', String(ratio), '--focus=false',

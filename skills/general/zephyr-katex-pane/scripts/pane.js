@@ -2,7 +2,7 @@
 // 盯住讲稿，每次被整份替换就重新排版、截图、画满分栏；讲稿长于一屏就按分栏高度分页。
 // 由 katex-pane start 启动：node pane.js <工作区根目录>（分栏 id 取自 Rex 注入的 REX_BLOCK）
 // 环境变量：KATEX_PANE_ZOOM   每列多少 CSS 像素，越小字越大（默认 7）
-//           KATEX_PANE_CHROME 浏览器可执行文件路径（默认找本机 Google Chrome）
+//           KATEX_PANE_CHROME 浏览器可执行文件路径（默认用 katex-pane 下载的 chrome-headless-shell）
 //           KATEX_PANE_LOG    排查用：每次渲染、出错各写一行 JSON 到这个文件
 const fs = require('fs');
 const workspace = require('./workspace');
@@ -17,7 +17,7 @@ if (!root || !blockId) {
 }
 const ZOOM = Number(process.env.KATEX_PANE_ZOOM) || 7;
 const ws = workspace.create(root, blockId);
-// 兜底：不管从哪条路退出都同步删掉工作目录。无头 Chrome 经管道挂在本进程上，本进程一退它也退
+// 兜底：不管从哪条路退出都同步删掉工作目录。无头浏览器经管道挂在本进程上，本进程一退它也退
 process.on('exit', () => workspace.remove(root, blockId));
 
 // 日志只为排查；写不进（比如日志目录被清掉）不能拖垮渲染：停掉日志，原因放到状态栏

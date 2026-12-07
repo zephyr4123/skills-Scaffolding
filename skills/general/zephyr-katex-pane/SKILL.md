@@ -45,7 +45,7 @@ engines: [claude-code, codex]
 3. **手动开**（可选）：`katex-pane start [--ratio 40]`，默认占右边 45%
 4. **调**（先 `stop`，再带变量执行下一条命令，变量会带进右栏）：
    - 字太小或太大：`KATEX_PANE_ZOOM=6`（每列多少 CSS 像素，越小字越大，默认 7）
-   - 找不到浏览器：`KATEX_PANE_CHROME=<浏览器可执行文件>`（默认用本机 Google Chrome）
+   - 找不到浏览器：`KATEX_PANE_CHROME=<浏览器可执行文件>`（默认用首次使用时自动下载的 chrome-headless-shell，不碰本机 Google Chrome）
    - 排查：`KATEX_PANE_LOG=<日志文件>`，每次渲染、出错各一行 JSON（终端尺寸、页数、耗时、错误）
 
 ## 生命周期（为什么不会留垃圾）
@@ -53,11 +53,11 @@ engines: [claude-code, codex]
 - 每个右栏在系统临时目录 `zephyr-katex-pane/block-<分栏 id>/` 有且只有一个工作目录：讲稿 `note.md`、渲染页 `page.html`、浏览器配置 `chrome/`、主人进程号 `owner`
 - 右栏进程启动时建它、退出时删它（按 `q`、`stop`、直接关分栏都算）
 - 进程被强杀来不及删的：下一条 `katex-pane` 命令按"主人进程已不在"回收目录，并结束挂在 `chrome/` 上的残留浏览器
-- 依赖装在 `~/.cache/zephyr-katex-pane/`（按本 skill 的锁文件，锁文件变了才重装），删掉即彻底卸载
+- 依赖和无头浏览器装在 `~/.cache/zephyr-katex-pane/`（按本 skill 的锁文件，锁文件变了才重装），删掉即彻底卸载
 
 ## 前置条件
 
-Rex 终端（支持 kitty 图形协议）· Node ≥ 18 与 npm · Google Chrome（或用 `KATEX_PANE_CHROME` 指定 Chromium 系浏览器）。
+Rex 终端（支持 kitty 图形协议）· Node ≥ 18 与 npm · 首次使用联网下载约 200MB 的无头浏览器（不需要装 Google Chrome；也可用 `KATEX_PANE_CHROME` 指定 Chromium 系浏览器）。
 
 ## 红线
 
