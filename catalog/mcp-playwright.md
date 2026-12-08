@@ -5,7 +5,7 @@
 - **一句话**：浏览器自动化全家桶——导航、点击、表单、截图、可访问性快照、执行 JS、网络请求观测，起自己的浏览器实例干活。
 - **本机配置要点**：指定 `--browser chrome` + 独立 profile（`~/.config/playwright-profile`，与日常浏览器隔离）+ 动作超时 15s
 - **凭据**：无
-- **使用建议**：前端/UI 活的**闭环校验锚点**——zephyr-workflow-orchestration 与 impeccable live 迭代都靠它拿真实渲染证据。与 claude-in-chrome 的分工：claude-in-chrome 借用户真实 Chrome 会话（带登录态，要装扩展），playwright 起独立实例（干净、可并行、无登录态）；要登录态用前者，要干净环境用后者。
+- **使用建议**：前端/UI 活的**闭环校验锚点**——impeccable live 迭代靠它拿真实渲染证据。与 claude-in-chrome 的分工：claude-in-chrome 借用户真实 Chrome 会话（带登录态，要装扩展），playwright 起独立实例（干净、可并行、无登录态）；要登录态用前者，要干净环境用后者。
 
 ## Tools 清单（常用）
 

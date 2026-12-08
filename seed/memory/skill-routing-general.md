@@ -1,6 +1,6 @@
 ---
 name: skill-routing-general
-description: 密钥治理、多仓拓扑、云运维、Multica、多 agent 编排、长任务通知、公式预览与去除 AI 写作痕迹对应的 skill
+description: 密钥治理、多仓拓扑、云运维、Multica、长任务通知、公式预览与去除 AI 写作痕迹对应的 skill
 metadata:
   node_type: memory
   type: reference
@@ -27,7 +27,5 @@ metadata:
   - 结束时运行 `stop`，讲稿与缓存一并删除
 - **去除 AI 写作痕迹**（编辑 AI 生成的文稿）：`humanizer` ⚙️CC（检测并改写 30 种 AI 写作特征）
 - **为新项目安装红线与共享记忆**（用户说"安装 zephyr-scaffold-init 脚手架"）：`zephyr-scaffold-init`
-- **须用户明确要求才启用**：
-  - `zephyr-workflow-orchestration` ⚙️CC：多 agent Workflow 编排（采用何种形状、规模多大；长时运行的 workflow 停滞或批量失败时同样适用）。不得自行启用，设计类任务尤其如此
 
 相关：[[skill-library]]

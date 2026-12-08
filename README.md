@@ -126,13 +126,12 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 ## 引擎适配
 
-### 哪 5 个 skill 在 Codex 上跑不了
+### 哪 4 个 skill 在 Codex 上跑不了
 
 每个 skill 的 frontmatter 都有 `engines:` 字段（CI 校验），索引和路由记忆里标 **⚙️CC**：
 
 | Skill | 原因 |
 |---|---|
-| `zephyr-workflow-orchestration` | 整篇建立在 Claude Code 的 Workflow 工具上（`parallel`/`pipeline`、`effort`、缓存前缀链、journal 字段），换引擎需重写而非改措辞 |
 | `zephyr-background-watch` | 依赖 `Monitor` 与后台任务两个 harness 能力 |
 | `impeccable` | 正文 37 处硬编码 `node .claude/skills/impeccable/scripts/…`，装到 Codex 的 `.agents/skills` 下第一步就 ENOENT。**上游本体其实支持 Codex**，靠它自己的安装器改写路径，而本仓只收了裸副本——这是打包缺陷不是方法论缺陷 |
 | `design-loop` | 上游作者自己在 frontmatter 声明 `compatibility: claude-code-only`，尊重上游不擅自扩大 |
@@ -240,7 +239,7 @@ python3 tests/e2e/run_e2e.py --engine claude   # 真实 claude：红线可见、
 |---|---|---|
 | [humanizer](skills/writing/humanizer/) | ⚙️CC 基于 Wikipedia「AI 写作特征」指南，检测并改写文本中 30 种 AI 腔模式（clone 自 [blader/humanizer](https://github.com/blader/humanizer)） | 编辑 AI 生成/疑似 AI 腔的文稿，去 AI 味、加人味时 |
 
-### general — 通用（9 个）
+### general — 通用（8 个）
 
 | Skill | 是干啥的 | 什么时候用 |
 |---|---|---|
@@ -251,7 +250,6 @@ python3 tests/e2e/run_e2e.py --engine claude   # 真实 claude：红线可见、
 | [zephyr-multica-collab](skills/general/zephyr-multica-collab/) | 让任意 coding agent 成为 Multica（AI 原生工作区）的操作台：从零 onboarding、发 issue 派活、观测轨迹、验收打回、死锁救活、团队协作范式，全程 CLI；含把 issue 建成带全属性的工作管理对象（project / 排期 / 正交标签 / stage / PR 关联）与建专职 agent 的配置边界（自写） | 提到 multica、想把任务托管给 agent 做看板化管理、或贴出 multica 实例 URL 时 |
 | [zephyr-multica-read](skills/general/zephyr-multica-read/) | Multica 持久化记忆的只读读取器：issue 网络、评论结论、agent 轨迹、成本全景，14 个只读子命令（白名单网关 fail-closed），token 高效（自写） | 冷启动 onboarding、取证溯源、按标签/时间/全文检索 workspace 记忆、跨会话增量同步时 |
 | [zephyr-katex-pane](skills/general/zephyr-katex-pane/) | Rex 终端右栏里的一次性 KaTeX 讲稿：一课一份：讲到下一点或插问用 `katex-pane add` 追加一节，换课用 `show` 整份替换，右栏立刻排好版并停在最新一节（KaTeX → 无头 Chromium 截图 → kitty 图形协议）。讲稿、渲染缓存、浏览器都归右栏进程所有，关掉即全删，强杀残留由下一条命令回收；不往项目写文件、渲染不联网（首次使用下载依赖和无头浏览器）（自写） | 在 Rex 终端里讲数学、推导、带公式的习题，终端回复里的公式渲染不出来时 |
-| [zephyr-workflow-orchestration](skills/general/zephyr-workflow-orchestration/) | ⚙️CC 多 agent Workflow 编排打法（**仅在用户明确要求时启用**）：规模怎么定（杠杆闸）、选形状（barrier/pipeline/offload）、五种范式（大规模调研/判官团/多维度审查/上下文卸载/大切片流水线，审查默认一轮）、承重纪律，以及长跑可靠性工程（输出爆量=头号杀手、文件落盘量产、null 兜底、指标由代码算、缓存续跑、放量前资源三件套 gate）（自写） | 用户明确要求用 Workflow / 多 agent 编排时；或长跑 workflow 卡住 / 大批失败 / 放量前评估时 |
 | [zephyr-scaffold-init](skills/general/zephyr-scaffold-init/) | 本脚手架的项目层安装器：体检本机按需补装，再给项目装上 `AGENTS.md` 红线区块与 `.memory/` 共享记忆，Claude 侧把自动记忆目录指向 `.memory`；重跑即同步脚手架新版（自写） | 新项目启动、或脚手架更新后同步时说"安装 zephyr-scaffold-init 脚手架" |
 
 ---

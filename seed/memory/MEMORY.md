@@ -1,5 +1,5 @@
 - [个人 skill 库总览](skill-library.md) — skill 安装位置、⚙️CC 标记含义与补装方法
 - [前端 skill 路由](skill-routing-frontend.md) — 网页 UI、动效与手势交互对应的 skill（以 impeccable 为主导）
 - [iOS skill 路由](skill-routing-ios.md) — SwiftUI 视图与 iOS 验证闭环对应的 skill
-- [通用 skill 路由](skill-routing-general.md) — 密钥、多仓、云运维、Multica、编排、长任务、公式预览与去除 AI 写作痕迹对应的 skill
+- [通用 skill 路由](skill-routing-general.md) — 密钥、多仓、云运维、Multica、长任务、公式预览与去除 AI 写作痕迹对应的 skill
 - [MCP 工具](mcp-tools.md) — 浏览器、图标、配图与设计 prompt（仅 Claude Code）

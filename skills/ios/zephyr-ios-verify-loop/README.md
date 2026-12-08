@@ -39,4 +39,3 @@ agent(或人)最常见的失败模式不是不会验,是**没查就说"我验不
 - ✅ iOS(SwiftUI / UIKit)项目改完代码要自验、要做 UI 审计、要跑 E2E 取证
 - ❌ 非 iOS 项目(AXe/simctl 那套不通用);纯文档改动
 
-多 agent 编排本身怎么设计、怎么防挂,见 `zephyr-workflow-orchestration`。

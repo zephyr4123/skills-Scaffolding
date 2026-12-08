@@ -13,7 +13,7 @@ MEMORY_TYPES = {"user", "feedback", "project", "reference"}
 RETIRED = [
     "zephyr-coding-standards", "zephyr-quality-discipline", "superpowers",
     "scaffold/", "GUIDE.md", "HABITS.md", "build-agents-md", "build-codex-manifest",
-    "preflight.sh", "install.sh", ".codex-plugin",
+    "preflight.sh", "install.sh", ".codex-plugin", "zephyr-workflow-orchestration",
 ]
 
 
