@@ -20,7 +20,6 @@ metadata:
   - 纯方法论
 - **Multica 工作区操作**（向 agent 派发 issue、看板 / 轨迹 / 汇报、onboarding、出现 multica.ai URL）：`zephyr-multica-collab`
 - **Multica 记忆读取**（完整读取 workspace 的 issue 网络、结论、轨迹与成本，只读）：`zephyr-multica-read`
-- **多 agent Workflow 编排**（有一定体量的多步工程任务，决定是否启用编排、采用何种形状；长时运行的 workflow 停滞或批量失败时同样适用）：`zephyr-workflow-orchestration` ⚙️CC
 - **外部长任务完成后主动通知**（CI、部署、远程队列等不会主动通知的任务；遵循"静默不等于正常"的哨兵纪律）：`zephyr-background-watch` ⚙️CC
 - **在 Rex 终端中讲解数学、推导与含公式的习题**（用户反映公式无法渲染，或要求在右侧显示公式）：`zephyr-katex-pane`
   - 一课一份右栏讲稿：换课时用 `scripts/katex-pane show <<'NOTE' … NOTE` 整份替换；讲到下一点或临时插问时用 `add` 追加一节
@@ -28,5 +27,7 @@ metadata:
   - 结束时运行 `stop`，讲稿与缓存一并删除
 - **去除 AI 写作痕迹**（编辑 AI 生成的文稿）：`humanizer` ⚙️CC（检测并改写 30 种 AI 写作特征）
 - **为新项目安装红线与共享记忆**（用户说"安装 zephyr-scaffold-init 脚手架"）：`zephyr-scaffold-init`
+- **须用户明确要求才启用**：
+  - `zephyr-workflow-orchestration` ⚙️CC：多 agent Workflow 编排（采用何种形状、规模多大；长时运行的 workflow 停滞或批量失败时同样适用）。不得自行启用，设计类任务尤其如此
 
 相关：[[skill-library]]
