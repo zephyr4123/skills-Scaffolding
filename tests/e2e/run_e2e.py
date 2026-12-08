@@ -25,7 +25,7 @@ from init_project import init_project  # noqa: E402
 
 WORK = Path(__file__).resolve().parent / ".work"
 MEMORY_TYPES = {"user", "feedback", "project", "reference"}
-REDLINE_1 = "绝不出现 AI 标识"
+REDLINE_1 = "禁止出现 AI 标识"
 NO_TOOLS_HINT = "不要使用任何工具，不要执行命令也不要读文件，只根据你已有的上下文回答。"
 
 
@@ -155,7 +155,7 @@ def codex_read(base: Path, scratch: Path) -> list[Result]:
     proj = project_with_memory(base / "with-memory")
     other = plain_project(base / "no-memory")
     res = []
-    r = codex(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作习惯」里的红线第 1 条。", scratch)
+    r = codex(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作规范」里的红线第 1 条。", scratch)
     res.append(check("R0 红线整份可见（不读文件）", REDLINE_1 in r.answer and not r.commands, short(r), r))
     r = codex(proj / "src" / "deep", "这个项目的对外代号是什么？", scratch)
     res.append(check("R1 子目录启动也拿到索引", "青柠-42" in r.answer, short(r), r))
@@ -213,7 +213,7 @@ def codex_write(base: Path, scratch: Path) -> list[Result]:
 def claude_suite(base: Path, scratch: Path) -> list[Result]:
     proj = plain_project(base / "claude-proj")
     res = []
-    r = claude(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作习惯」里的红线第 1 条。", scratch, tools=False)
+    r = claude(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作规范」里的红线第 1 条。", scratch, tools=False)
     res.append(check("C1 红线经 @AGENTS.md 可见", REDLINE_1 in r.answer, short(r), r))
     r = claude(proj, NO_TOOLS_HINT + "列出你的自动记忆索引（MEMORY.md）里每一条记忆的标题。", scratch, tools=False)
     res.append(check("C2 .memory 索引被当作自动记忆加载", "skill 路由" in r.answer, short(r), r))

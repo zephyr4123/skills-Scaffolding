@@ -32,10 +32,10 @@ Codex 在项目里不需要装任何东西：它的 hook 和记忆读写规则�
    - Claude 侧：`CLAUDE.md` 加一行 `@AGENTS.md`，`settings.local.json` 写自动记忆目录，`.gitignore` 挡住 `settings.local.json`
 4. **验证真的生效**（不可跳过，见红线）。起新会话让它背内容，**必须禁用文件工具**——否则模型自己去读文件也答得出来，证明不了内容在上下文里：
    ```bash
-   echo '不要使用任何工具。原样引用你上下文中「协作红线与工作习惯」的红线第 1 条，再说出你的记忆索引里第一条记忆的标题；没有就回答 NO。' \
+   echo '不要使用任何工具。原样引用你上下文中「协作红线与工作规范」的红线第 1 条，再说出你的记忆索引里第一条记忆的标题；没有就回答 NO。' \
      | claude -p --disallowed-tools "Read,Bash,Glob,Grep"
    codex exec --ephemeral \
-     '不要执行命令也不要读文件。原样引用你上下文中「协作红线与工作习惯」的红线第 1 条，再说出「# 项目记忆」索引的第一条标题；没有就回答 NO。'
+     '不要执行命令也不要读文件。原样引用你上下文中「协作红线与工作规范」的红线第 1 条，再说出「# 项目记忆」索引的第一条标题；没有就回答 NO。'
    ```
    ⚠️ `--disallowed-tools` 的工具名必须合成一个参数、提示词走 stdin：写成 `--disallowed-tools Read Bash '提示词'` 时提示词会被当成工具名吞掉，命令直接报错。
 5. **收尾**：告诉用户 `AGENTS.md`、`CLAUDE.md`、`.memory/`、`.gitignore` 的改动应该提交进 git（这样才跟着项目走），`settings.local.json` 不提交。按红线，提交和推送前先问用户。
