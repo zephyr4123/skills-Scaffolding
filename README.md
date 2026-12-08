@@ -97,7 +97,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 项目层的内容来自 `seed/`：
 
-- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 9 条红线 + 编码标准 + 验证与排查 + 工作方式（含文档与 spec）+ Git 工作流 + 决策与共识 + 规则设计 + 汇报与沟通
+- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 9 条红线 + 记忆规范 + 编码标准 + 验证与排查 + 工作方式（含文档与 spec）+ Git 工作流 + 决策与共识 + 规则设计 + 汇报与沟通
 - `seed/memory/` → 项目 `.memory/`：skill 库总览、前端 / iOS / 通用 skill 路由、MCP 工具
 
 ### 为什么这样分
