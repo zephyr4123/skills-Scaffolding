@@ -1,7 +1,7 @@
 ---
 name: zephyr-katex-pane
 description: Use when 在 Rex 终端里讲解带公式的内容（数学课、推导、习题讲解），终端回复里的 $…$ 渲染不出来、用户看着发懵；或用户说「开个公式预览」「右边显示公式」「katex pane」时 —— 在当前分栏右侧开一份一次性 KaTeX 讲稿：一课维护一份，讲到下一点或临时插问就往末尾追加一节，换课才整份替换；右栏立刻排好版并停在最新一节。讲稿与渲染缓存归右栏进程所有，关掉即全删，进程被强杀的残留由下一条命令回收。本地渲染、不联网、不往项目写任何文件。不适用：不在 Rex 终端里（没有 REX_BLOCK）。
-engines: [claude-code, codex]
+engines: [claude-code, codex, antigravity]
 ---
 
 # zephyr-katex-pane：Rex 右栏里的一次性 KaTeX 讲稿

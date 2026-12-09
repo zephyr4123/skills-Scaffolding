@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """项目层安装：给一个项目装上红线与共享记忆。可重复执行，脚手架更新后重跑即同步。
 
-  两个引擎共享：AGENTS.md 里的红线区块、.memory/ 里的种子记忆（都随 git 走）
+  各引擎共享：AGENTS.md 里的红线区块、.memory/ 里的种子记忆（都随 git 走）
   Claude Code ：CLAUDE.md 引用 @AGENTS.md；.claude/settings.local.json 把自动记忆目录指向 .memory，
                 原先存在 ~/.claude/projects/ 下的本项目记忆一并搬进 .memory
-  Codex       ：项目里不用装东西，全局 hook 会自动找到 .memory（机器层由 install.py 负责）
+  Codex、Antigravity：项目里不用装东西。两者原生读取 AGENTS.md，全局 hook 会自动找到 .memory（机器层由 install.py 负责）
 
 同步规则：脚手架写入的东西都记了指纹。重跑时项目没改过的跟着脚手架更新，改过的跳过并提示。
 
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from common import (
-    FAIL, FIX, OK, ORIGIN, SEED_DIR, SKIP, Result, detect_engines, find_project_root, fingerprint,
+    FAIL, FIX, OK, ORIGIN, SEED_DIR, SKIP, Machine, Result, detect_engines, find_project_root, fingerprint,
     print_results, read_block, render_frontmatter, split_frontmatter, text_sha, upsert_block,
     write_if_changed,
 )
@@ -308,13 +308,13 @@ def main(argv=None) -> int:
     if root == Path.home().resolve():
         print("当前目录不在任何项目里（向上没找到 .git 或 .memory），不往家目录里装。")
         return 1
-    claude_home = Path.home() / ".claude"
-    codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    engines = detect_engines(claude_home, codex_home)
+    codex_home = os.environ.get("CODEX_HOME")
+    m = Machine(Path.home(), Path(codex_home) if codex_home else None)
+    engines = detect_engines(m)
     print(f"项目：{root}（本机引擎：{'、'.join(engines) or '无'}）")
 
     apply = not args.check
-    results = init_project(root, engines, claude_home, apply)
+    results = init_project(root, engines, m.claude_home, apply)
     print_results(results, apply)
     changed = [m for lvl, m in results if lvl == FIX]
     failed = [m for lvl, m in results if lvl == FAIL]

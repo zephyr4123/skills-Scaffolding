@@ -24,6 +24,14 @@ class SkillsTest(unittest.TestCase):
             self.assertRegex(text, r"(?m)^engines:\s*\[.+\]\s*$", f"{name} 缺 engines 字段")
             self.assertLessEqual(common.skill_engines(skill), set(common.ENGINES), f"{name} 的 engines 有未知取值")
 
+    def test_engines_sharing_a_skill_root_are_declared_together(self):
+        # 链进共用根的 skill 对读该根的所有引擎都可见，只声明其中一部分的写法无法兑现
+        for name, skill in common.repo_skills().items():
+            declared = common.skill_engines(skill)
+            for root, readers in common.SKILL_ROOTS.items():
+                shared = declared & set(readers)
+                self.assertIn(shared, (set(), set(readers)), f"{name}：{root} 由 {readers} 共同读取，须一并声明")
+
 
 class SeedTest(unittest.TestCase):
     seed_mem = common.SEED_DIR / "memory"

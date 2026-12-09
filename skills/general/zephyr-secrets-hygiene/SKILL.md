@@ -1,7 +1,7 @@
 ---
 name: zephyr-secrets-hygiene
 description: Use when 要整理 / 审计本机密钥、扫本机有没有密钥泄露、判断某个 token 还能不能删、给新机器配凭据、决定新增的一份凭据放哪、或要收拾 `~/.ssh` 与散落的 `.env` / `.zshrc` 里的 export 时 —— 一套本机凭据治理法：按「谁能读到」分层归位（第 0 层根本不存 → OS keychain → 600 文件 + 按需加载 → 系统标准位 → 永不全局 export）、单一家目录 + 能和命令对账的登记册 + 按需加载器（给参考实现，照着写进用户自己的环境）；退役前必须找到真正的调用方、且不 rm 只隔离。含实测静默陷阱清单（`ssh-keygen -p` 在非 TTY 下静默设成空口令还照报成功、`zsh -i -c` 继承父环境导致「已清除」验成假通过、`grep -c` 计数为 0 时退出码是 1）。命令示例为 macOS，分层模型在 Linux 同样成立。
-engines: [claude-code, codex]
+engines: [claude-code, codex, antigravity]
 ---
 
 # zephyr-secrets-hygiene：管的不是密钥，是「谁能读到」

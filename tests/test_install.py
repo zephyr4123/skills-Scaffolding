@@ -1,4 +1,4 @@
-"""install.py 单测：全部跑在临时家目录上，验证可重复执行、保留用户已有配置、能撤销。"""
+"""install.py 与各引擎适配器单测：全部跑在临时家目录上，验证可重复执行、保留用户已有配置、能撤销。"""
 
 import json
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import common  # noqa: E402
 import install  # noqa: E402
+from adapters import antigravity, claude_code, codex  # noqa: E402
 
 USER_HOOKS = {
     "hooks": {
@@ -32,52 +33,63 @@ LEGACY_RULES = "<!-- codex-memory:begin 旧的研究版 -->\n## 项目记忆\n�
 
 
 def changed(results):
-    return [msg for level, msg in results if level == install.FIX]
+    return [msg for level, msg in results if level == common.FIX]
 
 
 class MachineCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.m = install.Machine(home=Path(self._tmp.name))
+        self.m = common.Machine(home=Path(self._tmp.name))
 
     def tearDown(self):
         self._tmp.cleanup()
 
 
 class LinkSkillsTest(MachineCase):
-    def expected(self, engine):
-        return {n for n, d in common.repo_skills().items() if engine in common.skill_engines(d)}
+    CLAUDE = (".claude/skills", ("claude-code",))
+    AGENTS = (".agents/skills", ("codex", "antigravity"))
 
-    def test_links_only_skills_for_that_engine(self):
-        install.link_skills(self.m, "codex", apply=True)
-        linked = {p.name for p in self.m.skill_root("codex").iterdir() if p.is_symlink()}
-        self.assertEqual(linked, self.expected("codex"))
+    def link(self, root_spec, apply=True):
+        rel, readers = root_spec
+        return install.link_skills(self.m.home / rel, readers, apply=apply)
+
+    def expected(self, readers):
+        return {n for n, d in common.repo_skills().items() if common.skill_engines(d) & set(readers)}
+
+    def test_links_only_skills_for_the_root_readers(self):
+        self.link(self.AGENTS)
+        linked = {p.name for p in (self.m.home / ".agents/skills").iterdir() if p.is_symlink()}
+        self.assertEqual(linked, self.expected(self.AGENTS[1]))
         self.assertLess(len(linked), len(common.repo_skills()))  # 确有 Claude 专属 skill 被过滤
 
+    def test_shared_root_is_processed_once_for_either_engine(self):
+        for engines in (["codex"], ["antigravity"], ["codex", "antigravity"]):
+            roots = install.skill_roots(self.m, engines)
+            self.assertEqual(roots, {self.m.home / ".agents/skills": ("codex", "antigravity")}, engines)
+
     def test_check_mode_changes_nothing(self):
-        results = install.link_skills(self.m, "claude-code", apply=False)
-        self.assertTrue(changed(results))
-        self.assertFalse(self.m.skill_root("claude-code").exists())
+        self.assertTrue(changed(self.link(self.CLAUDE, apply=False)))
+        self.assertFalse((self.m.home / ".claude/skills").exists())
 
     def test_real_dir_and_foreign_links_are_left_alone(self):
-        root = self.m.skill_root("claude-code")
-        name = sorted(self.expected("claude-code"))[0]
+        root = self.m.home / ".claude/skills"
+        name = sorted(self.expected(self.CLAUDE[1]))[0]
         (root / name).mkdir(parents=True)
         (root / "someone-else").symlink_to(self.m.home)
-        install.link_skills(self.m, "claude-code", apply=True)
+        self.link(self.CLAUDE)
         self.assertFalse((root / name).is_symlink())
         self.assertEqual(os.readlink(root / "someone-else"), str(self.m.home))
 
     def test_links_to_removed_skills_are_cleaned(self):
-        root = self.m.skill_root("claude-code")
+        root = self.m.home / ".claude/skills"
         root.mkdir(parents=True)
         (root / "zephyr-coding-standards").symlink_to(common.SKILLS_DIR / "general" / "zephyr-coding-standards")
-        install.link_skills(self.m, "claude-code", apply=True)
+        self.link(self.CLAUDE)
         self.assertFalse((root / "zephyr-coding-standards").is_symlink())
 
     def test_second_run_is_noop(self):
-        install.link_skills(self.m, "claude-code", apply=True)
-        self.assertEqual(changed(install.link_skills(self.m, "claude-code", apply=True)), [])
+        self.link(self.CLAUDE)
+        self.assertEqual(changed(self.link(self.CLAUDE)), [])
 
 
 class CodexConfigTest(MachineCase):
@@ -87,7 +99,7 @@ class CodexConfigTest(MachineCase):
     def test_sets_context_window_and_disables_memories_keeping_the_rest(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "config.toml").write_text(USER_TOML, encoding="utf-8")
-        install.codex_config(self.m, apply=True)
+        codex.config(self.m, apply=True)
         text = self.config()
         self.assertIn("model_context_window = 1000000\n", text)
         self.assertNotIn("272000", text)
@@ -100,14 +112,14 @@ class CodexConfigTest(MachineCase):
     def test_missing_keys_and_tables_are_added(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "config.toml").write_text('model = "x"\n\n[tui]\ntheme = "dark"\n', encoding="utf-8")
-        install.codex_config(self.m, apply=True)
+        codex.config(self.m, apply=True)
         text = self.config()
         self.assertLess(text.index("model_context_window = 1000000"), text.index("[tui]"))
         self.assertIn("[features]\nmemories = false\n", text)
 
     def test_second_run_is_noop(self):
-        install.codex_config(self.m, apply=True)
-        self.assertEqual(changed(install.codex_config(self.m, apply=True)), [])
+        codex.config(self.m, apply=True)
+        self.assertEqual(changed(codex.config(self.m, apply=True)), [])
 
 
 class CodexMemoryTest(MachineCase):
@@ -124,33 +136,84 @@ class CodexMemoryTest(MachineCase):
 
     def test_installs_hook_script_entry_and_rules(self):
         self.seed_user_files()
-        install.codex_memory(self.m, apply=True)
-        script = self.m.codex_home / "hooks" / install.HOOK_FILENAME
+        codex.memory(self.m, apply=True)
+        script = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
         self.assertTrue(script.is_file())
         hooks = self.hooks()
         self.assertEqual(hooks["PostToolUse"], USER_HOOKS["hooks"]["PostToolUse"])
         # 用户原有组保持第 0 位：Codex 的 hook 信任记录按位置索引
         self.assertEqual(hooks["SessionStart"][0], USER_HOOKS["hooks"]["SessionStart"][0])
-        ours = [h for g in hooks["SessionStart"] for h in g["hooks"] if install.HOOK_FILENAME in h["command"]]
+        ours = [h for g in hooks["SessionStart"] for h in g["hooks"] if codex.HOOK_FILENAME in h["command"]]
         self.assertEqual(len(ours), 1)
         self.assertIn(str(script), ours[0]["command"])
+        self.assertTrue(ours[0]["command"].endswith("--engine codex"))
         text = self.agents()
         self.assertTrue(text.startswith("# 全局备忘\n\n回复用中文。\n"))
-        self.assertIn("## 项目记忆（Codex 读写规则）", text)
+        self.assertIn("## 项目记忆\n", text)
         self.assertNotIn("codex-memory:begin", text)  # 研究版遗留区块被清掉
 
     def test_second_run_is_noop(self):
         self.seed_user_files()
-        install.codex_memory(self.m, apply=True)
-        self.assertEqual(changed(install.codex_memory(self.m, apply=True)), [])
+        codex.memory(self.m, apply=True)
+        self.assertEqual(changed(codex.memory(self.m, apply=True)), [])
 
     def test_uninstall_restores_user_files(self):
         self.seed_user_files()
-        install.codex_memory(self.m, apply=True)
-        install.uninstall_codex_memory(self.m)
+        codex.memory(self.m, apply=True)
+        codex.uninstall(self.m)
         self.assertEqual(self.hooks(), USER_HOOKS["hooks"])
         self.assertEqual(self.agents(), "# 全局备忘\n\n回复用中文。\n")
-        self.assertFalse((self.m.codex_home / "hooks" / install.HOOK_FILENAME).exists())
+        self.assertFalse((self.m.codex_home / "hooks" / codex.HOOK_FILENAME).exists())
+
+
+class AntigravityPluginTest(MachineCase):
+    def plugin(self):
+        return antigravity.plugin_dir(self.m)
+
+    def test_assembles_plugin_from_shared_sources(self):
+        antigravity.install(self.m, apply=True)
+        root = self.plugin()
+        self.assertEqual(json.loads((root / "plugin.json").read_text(encoding="utf-8"))["name"], "skills-scaffolding")
+        self.assertEqual((root / "rules" / "AGENTS.md").read_text(encoding="utf-8"),
+                         (common.MEMORY_DIR / "memory-rules.md").read_text(encoding="utf-8"))
+        self.assertEqual((root / "project_memory.py").read_text(encoding="utf-8"),
+                         (common.MEMORY_DIR / "project_memory.py").read_text(encoding="utf-8"))
+        # hook 以插件目录为工作目录，用相对路径调用插件内的脚本，并显式声明 Antigravity 协议
+        handler = json.loads((root / "hooks.json").read_text(encoding="utf-8"))["skills-scaffolding-memory"]["SessionStart"][0]
+        self.assertEqual(handler["command"], "python3 -I project_memory.py --engine antigravity")
+
+    def test_users_own_hooks_and_rules_are_untouched(self):
+        config = self.m.antigravity_home
+        (config / "rules").mkdir(parents=True)
+        (config / "rules" / "mine.md").write_text("我的规则\n", encoding="utf-8")
+        (config / "hooks.json").write_text('{"mine": {}}\n', encoding="utf-8")
+        antigravity.install(self.m, apply=True)
+        antigravity.uninstall(self.m)
+        self.assertEqual((config / "rules" / "mine.md").read_text(encoding="utf-8"), "我的规则\n")
+        self.assertEqual((config / "hooks.json").read_text(encoding="utf-8"), '{"mine": {}}\n')
+
+    def test_check_mode_changes_nothing(self):
+        self.assertTrue(changed(antigravity.install(self.m, apply=False)))
+        self.assertFalse(self.plugin().exists())
+
+    def test_second_run_is_noop_and_drift_is_repaired(self):
+        antigravity.install(self.m, apply=True)
+        self.assertEqual(changed(antigravity.install(self.m, apply=True)), [])
+        (self.plugin() / "rules" / "AGENTS.md").write_text("被改过\n", encoding="utf-8")
+        self.assertEqual(changed(antigravity.install(self.m, apply=True)), ["插件 skills-scaffolding：写入 rules/AGENTS.md"])
+
+    def test_foreign_directory_with_same_name_is_not_taken_over(self):
+        self.plugin().mkdir(parents=True)
+        (self.plugin() / "plugin.json").write_text('{"name": "someone-else"}', encoding="utf-8")
+        results = antigravity.install(self.m, apply=True)
+        self.assertEqual([level for level, _ in results], [common.SKIP])
+        self.assertEqual(antigravity.uninstall(self.m), [])
+        self.assertTrue((self.plugin() / "plugin.json").exists())
+
+    def test_uninstall_removes_the_whole_plugin(self):
+        antigravity.install(self.m, apply=True)
+        antigravity.uninstall(self.m)
+        self.assertFalse(self.plugin().exists())
 
 
 class PluginStatusTest(unittest.TestCase):
@@ -164,12 +227,14 @@ class PluginStatusTest(unittest.TestCase):
     )
 
     def test_claude_installed(self):
-        self.assertTrue(install.plugin_installed("claude-code", self.CLAUDE_LIST, "swiftui-pro@swiftui-agent-skill"))
-        self.assertFalse(install.plugin_installed("claude-code", self.CLAUDE_LIST, "swiftui@swiftui-agent-skill"))
+        cli = claude_code.PLUGIN_CLI
+        self.assertTrue(cli.installed(self.CLAUDE_LIST, "swiftui-pro@swiftui-agent-skill"))
+        self.assertFalse(cli.installed(self.CLAUDE_LIST, "swiftui@swiftui-agent-skill"))
 
     def test_codex_not_installed_row_is_not_a_match(self):
-        self.assertTrue(install.plugin_installed("codex", self.CODEX_LIST, "swiftui-pro@swiftui-agent-skill"))
-        self.assertFalse(install.plugin_installed("codex", self.CODEX_LIST, "superpowers@claude-plugins-official"))
+        cli = codex.PLUGIN_CLI
+        self.assertTrue(cli.installed(self.CODEX_LIST, "swiftui-pro@swiftui-agent-skill"))
+        self.assertFalse(cli.installed(self.CODEX_LIST, "superpowers@claude-plugins-official"))
 
 
 if __name__ == "__main__":

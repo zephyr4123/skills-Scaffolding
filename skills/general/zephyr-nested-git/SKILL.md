@@ -1,7 +1,7 @@
 ---
 name: zephyr-nested-git
 description: Use when 要管理「外层协作仓 + 多个独立业务代码仓」的拓扑 —— 新项目要定多仓关联方式（submodule / subtree / 合仓 / nested 指针选哪个）、初始化或承接一个 nested 拓扑的项目、或要给外层仓写跨仓 git 运维 CLI 时。核心：外层仓零业务代码，只存指针 manifest（url / path / prod_branch）与协作产物；代码仓以独立 git clone 嵌在外层目录里、被 .gitignore 挡住、各推各的远端。指针是仓库级不是提交级，用版本关联精度换两层平台 / 凭据 / CI 的彻底解耦。含单文件参考 CLI（红线全在代码里：pull 只 ff-only、push 永不 force、fetch 失败不吞、prod 漂移告警），照着生成项目内 CLI，脚本归项目不归 skill。
-engines: [claude-code, codex]
+engines: [claude-code, codex, antigravity]
 ---
 
 # zephyr-nested-git：外层仓管协作，代码仓各管各的

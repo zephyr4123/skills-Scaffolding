@@ -84,11 +84,11 @@ class SkillEnginesTest(unittest.TestCase):
             (skill / "SKILL.md").write_text("---\nname: a\nengines: [claude-code]\n---\nbody\n", encoding="utf-8")
             self.assertEqual(common.skill_engines(skill), {"claude-code"})
 
-    def test_missing_field_means_both(self):
+    def test_missing_field_means_all(self):
         with tempfile.TemporaryDirectory() as d:
             skill = Path(d)
             (skill / "SKILL.md").write_text("---\nname: a\n---\nbody\n", encoding="utf-8")
-            self.assertEqual(common.skill_engines(skill), {"claude-code", "codex"})
+            self.assertEqual(common.skill_engines(skill), set(common.ENGINES))
 
 
 if __name__ == "__main__":

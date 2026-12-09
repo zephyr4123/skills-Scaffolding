@@ -1,0 +1,11 @@
+{
+  "skills-scaffolding-memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -I project_memory.py --engine antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}

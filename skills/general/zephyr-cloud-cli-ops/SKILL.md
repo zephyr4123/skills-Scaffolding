@@ -1,7 +1,7 @@
 ---
 name: zephyr-cloud-cli-ops
 description: Use when 要配置云上资源（对象存储 / CDN / 证书 / DNS 解析）、静态资产要迁上云分发、用户拿出一个新云账号想让 agent 接管运维、或线上 CDN 加载慢 / 零星握手失败 / 测速结果反复要排查时 —— CLI-first 云运维分工协议：控制台是人的界面、API 才是 agent 的界面，人只做付钱 / 开通 / 发密钥三类控制台专属动作，其余（建桶 / 传件 / 证书 / 加速域名 / DNS / 防盗链 / 预热 / 验证）全由 agent 用 CLI+SDK 完成。含开工四步协议（凭据归位 → 验活 → 摸底 → 动手）、COS+CDN 静态资产十步全链蓝图（每步带完成判据）、实测陷阱清单（边缘证书铺设窗口期误诊、`--resolve` 指定节点是错误测法、本机 VPN 隧道废掉测速）。方法论跨云成立，worked example 是腾讯云。
-engines: [claude-code, codex]
+engines: [claude-code, codex, antigravity]
 ---
 
 # zephyr-cloud-cli-ops：一把密钥，agent 把云配完

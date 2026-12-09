@@ -1,17 +1,24 @@
-"""install.py 与 init_project.py 共用的小工具：frontmatter 读写、内容指纹、受管区块、文件写入。"""
+"""install.py、各引擎适配器与 init_project.py 共用的小工具：本机布局与引擎探测、frontmatter 读写、内容指纹、受管区块、文件写入。"""
 
 import hashlib
 import importlib.util
 import json
 import re
 import shutil
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SKILLS_DIR = REPO / "skills"
 SEED_DIR = REPO / "seed"
-CODEX_DIR = REPO / "engines" / "codex"
-ENGINES = ("claude-code", "codex")
+# 跨引擎共享的项目记忆组件（SessionStart hook 与读写规则），Codex 与 Antigravity 使用
+MEMORY_DIR = REPO / "engines" / "project-memory"
+ANTIGRAVITY_DIR = REPO / "engines" / "antigravity"
+ENGINES = ("claude-code", "codex", "antigravity")
+# skill 根（相对家目录）→ 读取它的引擎。~/.agents/skills 由 Codex 与 Antigravity 共同读取，
+# 链进去的 skill 对两者同时可见，所以 SKILL.md 的 engines 须对同一根的引擎一并声明或一并不声明
+SKILL_ROOTS = {".claude/skills": ("claude-code",), ".agents/skills": ("codex", "antigravity")}
 # 写进种子记忆 metadata.origin 的值，用来认出「这条是脚手架放进来的」
 ORIGIN = "skills-scaffolding"
 
@@ -123,7 +130,7 @@ def write_if_changed(path: Path, text: str) -> bool:
 
 
 def skill_engines(skill_dir: Path) -> set[str]:
-    """读 SKILL.md frontmatter 的 `engines: [...]`；没写视为两个引擎都支持。"""
+    """读 SKILL.md frontmatter 的 `engines: [...]`；没写视为全部引擎都支持。"""
     fm = _FRONTMATTER_RE.match((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
     m = re.search(r"^engines:\s*\[(.*?)\]\s*$", fm.group(1) if fm else "", re.M)
     if not m:
@@ -135,19 +142,46 @@ def repo_skills() -> dict[str, Path]:
     return {p.parent.name: p.parent for p in sorted(SKILLS_DIR.glob("*/*/SKILL.md"))}
 
 
-def detect_engines(claude_home: Path, codex_home: Path) -> list[str]:
+@dataclass(frozen=True)
+class Machine:
+    """本机各引擎配置的位置；测试时整体换成临时目录。"""
+
+    home: Path
+    codex_home_override: Path | None = None
+
+    @property
+    def claude_home(self) -> Path:
+        return self.home / ".claude"
+
+    @property
+    def codex_home(self) -> Path:
+        return self.codex_home_override or self.home / ".codex"
+
+    @property
+    def antigravity_home(self) -> Path:
+        """Antigravity 的全局定制根（App、IDE 与 agy CLI 共用）。"""
+        return self.home / ".gemini" / "config"
+
+
+def detect_engines(m: Machine) -> list[str]:
     """命令在 PATH 上，或配置目录已存在，都算这台机器有该引擎。"""
     found = []
-    if shutil.which("claude") or claude_home.is_dir():
+    if shutil.which("claude") or m.claude_home.is_dir():
         found.append("claude-code")
-    if shutil.which("codex") or codex_home.is_dir():
+    if shutil.which("codex") or m.codex_home.is_dir():
         found.append("codex")
+    if shutil.which("agy") or m.antigravity_home.is_dir():
+        found.append("antigravity")
     return found
 
 
+def run_cli(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+
+
 def find_project_root(start: Path) -> Path:
-    """与 Codex hook 用同一个函数定位项目根：装在哪，hook 就去哪找，两边不可能对不上。"""
-    spec = importlib.util.spec_from_file_location("project_memory", CODEX_DIR / "project_memory.py")
+    """与记忆 hook 用同一个函数定位项目根：装在哪，hook 就去哪找，两边不可能对不上。"""
+    spec = importlib.util.spec_from_file_location("project_memory", MEMORY_DIR / "project_memory.py")
     hook = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hook)
     return hook.find_project_root(start.resolve(), Path.home().resolve())
