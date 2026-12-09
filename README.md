@@ -194,12 +194,12 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 ```
 skills/             收编的 skill，按领域分组；frontmatter 的 engines: 决定链进哪个引擎
 seed/               项目层种子：redlines.md（红线区块）+ memory/（种子记忆，Claude 记忆格式）
-engines/
+engines/            部署进各引擎的产物（脚本、规则、插件源），由 scripts/adapters/ 装配
   project-memory/   跨引擎共享的项目记忆组件：project_memory.py（SessionStart hook，--engine 选协议）+ memory-rules.md（读写规则）
   antigravity/      Antigravity 插件源：plugin.json、hooks.json（安装时与 project-memory 装配成插件）
 scripts/
   install.py        机器层编排：skill 按根链接，再逐个调用引擎适配器；安装 / 体检（--check）/ 卸载（--uninstall）
-  adapters/         引擎适配器，一个引擎一个模块、互不引用：claude_code、codex、antigravity；plugin_cli 为前两者共用的插件安装流程
+  adapters/         引擎适配器，一个引擎一个模块、互不引用（门禁校验）：claude_code、codex、antigravity；plugin_cli 为前两者共用的插件安装流程
   init_project.py   项目层：安装与同步（--check 只预览）
   common.py         共用：本机布局与引擎探测、frontmatter、内容指纹、受管区块
 tests/              单测 + 仓库门禁（CI 跑）；e2e/ 是用真实 claude / codex / agy 跑的端到端验证
@@ -217,7 +217,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity    # 真实 agy：与 codex �
 python3 tests/e2e/run_e2e.py --engine claude   # 真实 claude：红线可见、记忆写进 .memory
 ```
 
-仓库门禁（`tests/test_repo.py`）会检查：每个 skill 有合法的 `engines:`、共用 skill 根的引擎一并声明、种子记忆格式合规且与索引一一对应、红线不超过 200 行、全仓不再出现已退役的文件名。
+仓库门禁（`tests/test_repo.py`）会检查：每个 skill 有合法的 `engines:`、共用 skill 根的引擎一并声明、每个引擎恰有一个适配器且适配器之间互不引用、种子记忆格式合规且与索引一一对应、红线不超过 200 行、全仓不再出现已退役的文件名。
 
 ---
 

@@ -7,7 +7,12 @@ SessionStart hook 是这些引擎把某个文件内容确定性放进上下文�
 
 核心逻辑（定位项目根、生成上下文）与引擎无关；各引擎只在 hook 的输入输出协议上不同，
 由调用方用 --engine 显式指定，见 PROTOCOLS。
+
+须兼容 Python 3.9：hook 由引擎进程按自己的 PATH 调用 python3，可能是系统自带的旧版本
+（如从 Dock 启动、未继承 shell PATH 的 App），而不是运行 install.py 的那个解释器。
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -42,7 +47,7 @@ def build_context(root: Path) -> str:
     index = mem_dir / INDEX_FILENAME
     lines = [
         "# 项目记忆",
-        f"记忆目录：{mem_dir}/（读写规则见「项目记忆」一节）",
+        f"记忆目录：{mem_dir}/（读写规则见全局指令中的「项目记忆」一节）",
         "",
     ]
     if not index.is_file():

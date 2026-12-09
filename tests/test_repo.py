@@ -1,5 +1,6 @@
 """仓库完整性门禁：CI 上跑，机器能查的规矩不留给人查。"""
 
+import ast
 import re
 import sys
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import common  # noqa: E402
+import install  # noqa: E402
 
 MEMORY_TYPES = {"user", "feedback", "project", "reference"}
 # 重构时删掉的东西：任何地方再提到它们，就是过期文档
@@ -14,6 +16,7 @@ RETIRED = [
     "zephyr-coding-standards", "zephyr-quality-discipline", "superpowers",
     "scaffold/", "GUIDE.md", "HABITS.md", "build-agents-md", "build-codex-manifest",
     "preflight.sh", "install.sh", ".codex-plugin", "zephyr-workflow-orchestration",
+    "engines/codex", "CODEX_DIR",
 ]
 
 
@@ -31,6 +34,31 @@ class SkillsTest(unittest.TestCase):
             for root, readers in common.SKILL_ROOTS.items():
                 shared = declared & set(readers)
                 self.assertIn(shared, (set(), set(readers)), f"{name}：{root} 由 {readers} 共同读取，须一并声明")
+
+
+class AdapterBoundaryTest(unittest.TestCase):
+    """引擎适配器的边界由测试强制：一个引擎一个模块，引擎模块之间互不引用。"""
+
+    SHARED = {"adapters.plugin_cli"}  # Claude Code 与 Codex 共用的插件安装流程，不是引擎模块
+
+    def test_every_engine_has_exactly_one_adapter(self):
+        self.assertEqual(set(install.ADAPTERS), set(common.ENGINES))
+        for engine, adapter in install.ADAPTERS.items():
+            self.assertTrue(adapter.LABEL and callable(adapter.install) and callable(adapter.uninstall), engine)
+
+    def test_engine_adapters_do_not_import_each_other(self):
+        for adapter in install.ADAPTERS.values():
+            path = Path(adapter.__file__)
+            imported = set()
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and node.module == "adapters":
+                    imported |= {f"adapters.{a.name}" for a in node.names}
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    imported.add(node.module)
+                elif isinstance(node, ast.Import):
+                    imported |= {a.name for a in node.names}
+            own = {m for m in imported if m.startswith("adapters")}
+            self.assertLessEqual(own, self.SHARED, f"{path.name} 引用了其他适配器模块：{own - self.SHARED}")
 
 
 class SeedTest(unittest.TestCase):

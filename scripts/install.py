@@ -22,10 +22,11 @@ from pathlib import Path
 
 from adapters import antigravity, claude_code, codex
 from common import (
-    ENGINES, FAIL, FIX, OK, SKILL_ROOTS, SKILLS_DIR, SKIP, Machine, Result, detect_engines, print_results,
+    ACTION, FAIL, FIX, OK, SKILL_ROOTS, SKILLS_DIR, SKIP, Machine, Result, detect_engines, print_results,
     repo_skills, skill_engines,
 )
 
+# 引擎名 → 适配器；与 common.ENGINES 一一对应（测试校验）
 ADAPTERS = {"claude-code": claude_code, "codex": codex, "antigravity": antigravity}
 
 
@@ -83,16 +84,30 @@ def unlink_skills(root: Path) -> list[Result]:
 
 # ---------- 入口 ----------
 
+def skill_steps(m: Machine, engines: list[str], detected: list[str], uninstall: bool, apply: bool):
+    """逐个 skill 根产出 (标题, 结果)。共用根只有在本机读它的引擎全部被卸载时才撤链接。"""
+    for root, readers in skill_roots(m, engines).items():
+        title = "skill（" + "、".join(ADAPTERS[e].LABEL for e in readers) + "）"
+        if not uninstall:
+            yield title, link_skills(root, readers, apply)
+            continue
+        remaining = [e for e in readers if e in detected and e not in engines]
+        if remaining:
+            labels = "、".join(ADAPTERS[e].LABEL for e in remaining)
+            yield title, [(SKIP, f"{root} 仍被 {labels} 读取，保留其中的 skill 链接")]
+        else:
+            yield title, unlink_skills(root)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="skills-scaffolding 机器层安装")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="只读体检，有缺口退出码 1")
     mode.add_argument("--uninstall", action="store_true", help="撤掉 skill 链接与各引擎组件")
-    parser.add_argument("--engine", action="append", choices=ENGINES, help="只处理指定引擎，可重复；默认本机探测到的全部")
+    parser.add_argument("--engine", action="append", choices=list(ADAPTERS), help="只处理指定引擎，可重复；默认本机探测到的全部")
     args = parser.parse_args(argv)
 
-    codex_home = os.environ.get("CODEX_HOME")
-    m = Machine(Path.home(), Path(codex_home) if codex_home else None)
+    m = Machine.from_env()
     detected = detect_engines(m)
     for engine in sorted(set(args.engine or []) - set(detected)):
         print(f"本机没检测到 {ADAPTERS[engine].LABEL}，跳过。")
@@ -102,36 +117,35 @@ def main(argv=None) -> int:
         return 1
 
     apply = not args.check
-    sections: list[tuple[str, list[Result]]] = []
+    all_results: list[Result] = []
+
+    def report(title: str, results: list[Result]) -> None:
+        # 逐段即时输出：装插件可能要几分钟，不等全部跑完才显示
+        print(f"== {title} ==")
+        print_results(results, apply)
+        all_results.extend(results)
+
     try:
-        for root, readers in skill_roots(m, engines).items():
-            label = "、".join(ADAPTERS[e].LABEL for e in readers)
-            results = unlink_skills(root) if args.uninstall else link_skills(root, readers, apply)
-            sections.append((f"skill（{label}）", results))
-            print_section(*sections[-1], apply)
+        for title, results in skill_steps(m, engines, detected, args.uninstall, apply):
+            report(title, results)
         for engine in engines:
             adapter = ADAPTERS[engine]
-            results = adapter.uninstall(m) if args.uninstall else adapter.install(m, apply)
-            sections.append((adapter.LABEL, results))
-            print_section(*sections[-1], apply)
+            report(adapter.LABEL, adapter.uninstall(m) if args.uninstall else adapter.install(m, apply))
     except json.JSONDecodeError as e:
         print(f"✗ 某个 JSON 配置文件格式不对，已停止，未写入半截内容：{e}", file=sys.stderr)
         return 1
 
-    all_results = [r for _, results in sections for r in results]
     gaps = [msg for level, msg in all_results if level == FIX]
     failed = [msg for level, msg in all_results if level == FAIL]
+    actions = [msg for level, msg in all_results if level == ACTION]
     print()
     if args.check:
         print(f"体检结果：{len(gaps)} 处缺口、{len(failed)} 处失败" if gaps or failed else "体检通过，环境完整。")
         return 1 if gaps or failed else 0
+    for msg in actions:
+        print(f"⚠️ 还需要你手动完成：{msg}")
     print(f"完成：{len(gaps)} 处改动、{len(failed)} 处失败。" if gaps or failed else "已是最新，无改动。")
     return 1 if failed else 0
-
-
-def print_section(title: str, results: list[Result], apply: bool) -> None:
-    print(f"== {title} ==")
-    print_results(results, apply)
 
 
 if __name__ == "__main__":

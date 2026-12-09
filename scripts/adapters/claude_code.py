@@ -5,6 +5,7 @@
 
 import json
 import os
+import shutil
 
 from adapters.plugin_cli import PluginCli, install_plugins
 from common import FAIL, FIX, OK, REPO, SKIP, Machine, Result, run_cli
@@ -47,6 +48,10 @@ def mcp(m: Machine, apply: bool) -> list[Result]:
             continue
         if not apply:
             results.append((FIX, f"注入 MCP {name}"))
+            continue
+        if not shutil.which("claude"):
+            # 只凭 ~/.claude 目录探测到 Claude Code 时，命令可能不在 PATH 上
+            results.append((SKIP, f"找不到 claude 命令，MCP {name} 未注入"))
             continue
         config = json.loads(json.dumps(server["config"]).replace("${HOME}", str(m.home)))
         if server.get("env_required"):

@@ -7,10 +7,11 @@ hook 脚本与读写规则取自跨引擎共享的 engines/project-memory/。
 import json
 import re
 import shlex
+from pathlib import Path
 
 from adapters.plugin_cli import PluginCli, install_plugins
 from common import (
-    FIX, MEMORY_DIR, OK, Machine, Result, read_block, remove_block, upsert_block, write_if_changed,
+    ACTION, FIX, MEMORY_DIR, OK, Machine, Result, read_block, remove_block, upsert_block, write_if_changed,
 )
 
 LABEL = "Codex"
@@ -104,7 +105,7 @@ def _set_table_key(text: str, table: str, key: str, value: str) -> str:
 
 # ---------- 项目记忆：SessionStart hook + 全局读写规则 ----------
 
-def _hook_entry(script) -> dict:
+def _hook_entry(script: Path) -> dict:
     # 定义保持稳定：Codex 按 hooks.json 里的定义算信任哈希，改一个字段就要用户重新 /hooks 信任
     return {
         "matcher": "startup|resume|clear|compact",
@@ -131,7 +132,7 @@ def _without_our_hook(groups: list) -> list:
     return kept
 
 
-def _hooks_json_with(m: Machine, entry: dict | None) -> tuple:
+def _hooks_json_with(m: Machine, entry: dict | None) -> tuple[Path, dict, bool]:
     path = m.codex_home / "hooks.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"hooks": {}}
     hooks = data.setdefault("hooks", {})
@@ -154,9 +155,11 @@ def memory(m: Machine, apply: bool) -> list[Result]:
 
     path, data, hooks_changed = _hooks_json_with(m, _hook_entry(script))
     if hooks_changed:
-        results.append((FIX, "hooks.json 加入项目记忆 SessionStart hook（装完要在 codex 里 /hooks 信任一次）"))
+        results.append((FIX, "hooks.json 写入项目记忆 SessionStart hook"))
         if apply:
             write_if_changed(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            # hook 定义一变，Codex 的信任记录随之失效；用户重新信任之前 hook 静默不执行
+            results.append((ACTION, "打开 codex 输入 /hooks，审核并信任 project_memory.py，记忆注入才会生效"))
 
     if not script.exists() or script.read_text(encoding="utf-8") != src:
         results.append((FIX, f"安装 hook 脚本 {script}"))

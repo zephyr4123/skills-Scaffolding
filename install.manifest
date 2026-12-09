@@ -7,7 +7,7 @@
 #   市场来源   github 的 owner/repo 或完整 URL；该引擎**内建**该市场时填 `-`
 #   插件@市场  安装标识
 #   适用引擎   逗号分隔，可选值 claude-code / codex；**省略 = 两者都装**（Antigravity 的插件体系不同，不经本清单安装）
-#             声明里没有的引擎会被**明确跳过并说明原因，不计为失败**
+#             声明里没有的引擎不安装该插件，不计为失败
 #
 # skills/ 目录下收编的副本不需要写在这里，install.py 会自动全部链接
 # （并按每个 skill frontmatter 的 `engines:` 字段决定链进哪个引擎的 skill 根）。

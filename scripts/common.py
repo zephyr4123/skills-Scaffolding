@@ -3,9 +3,11 @@
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,7 +16,6 @@ SKILLS_DIR = REPO / "skills"
 SEED_DIR = REPO / "seed"
 # 跨引擎共享的项目记忆组件（SessionStart hook 与读写规则），Codex 与 Antigravity 使用
 MEMORY_DIR = REPO / "engines" / "project-memory"
-ANTIGRAVITY_DIR = REPO / "engines" / "antigravity"
 ENGINES = ("claude-code", "codex", "antigravity")
 # skill 根（相对家目录）→ 读取它的引擎。~/.agents/skills 由 Codex 与 Antigravity 共同读取，
 # 链进去的 skill 对两者同时可见，所以 SKILL.md 的 engines 须对同一根的引擎一并声明或一并不声明
@@ -22,13 +23,13 @@ SKILL_ROOTS = {".claude/skills": ("claude-code",), ".agents/skills": ("codex", "
 # 写进种子记忆 metadata.origin 的值，用来认出「这条是脚手架放进来的」
 ORIGIN = "skills-scaffolding"
 
-# 每一步的结果等级：已就位 / 需要改（--check）或已改 / 跳过 / 失败
-OK, FIX, SKIP, FAIL = "ok", "fix", "skip", "fail"
+# 每一步的结果等级：已就位 / 需要改（--check）或已改 / 跳过 / 失败 / 需要用户手动完成
+OK, FIX, SKIP, FAIL, ACTION = "ok", "fix", "skip", "fail", "action"
 Result = tuple[str, str]
 
 
 def print_results(results: list[Result], apply: bool) -> None:
-    mark = {OK: "✓", FIX: "已" if apply else "缺", SKIP: "-", FAIL: "✗"}
+    mark = {OK: "✓", FIX: "已" if apply else "缺", SKIP: "-", FAIL: "✗", ACTION: "⚠️"}
     for level, msg in results:
         print(f"  {mark[level]} {msg}")
 
@@ -149,6 +150,11 @@ class Machine:
     home: Path
     codex_home_override: Path | None = None
 
+    @classmethod
+    def from_env(cls) -> "Machine":
+        codex_home = os.environ.get("CODEX_HOME")
+        return cls(Path.home(), Path(codex_home) if codex_home else None)
+
     @property
     def claude_home(self) -> Path:
         return self.home / ".claude"
@@ -183,5 +189,6 @@ def find_project_root(start: Path) -> Path:
     """与记忆 hook 用同一个函数定位项目根：装在哪，hook 就去哪找，两边不可能对不上。"""
     spec = importlib.util.spec_from_file_location("project_memory", MEMORY_DIR / "project_memory.py")
     hook = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = hook  # 先登记再执行：dataclass 解析字符串注解时要经 sys.modules 找回本模块
     spec.loader.exec_module(hook)
     return hook.find_project_root(start.resolve(), Path.home().resolve())

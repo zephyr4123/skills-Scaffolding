@@ -308,8 +308,7 @@ def main(argv=None) -> int:
     if root == Path.home().resolve():
         print("当前目录不在任何项目里（向上没找到 .git 或 .memory），不往家目录里装。")
         return 1
-    codex_home = os.environ.get("CODEX_HOME")
-    m = Machine(Path.home(), Path(codex_home) if codex_home else None)
+    m = Machine.from_env()
     engines = detect_engines(m)
     print(f"项目：{root}（本机引擎：{'、'.join(engines) or '无'}）")
 

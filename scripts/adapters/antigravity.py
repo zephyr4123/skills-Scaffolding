@@ -9,14 +9,15 @@ import json
 import shutil
 from pathlib import Path
 
-from common import ANTIGRAVITY_DIR, FIX, MEMORY_DIR, OK, SKIP, Machine, Result, write_if_changed
+from common import FIX, MEMORY_DIR, OK, REPO, SKIP, Machine, Result, write_if_changed
 
 LABEL = "Antigravity"
 PLUGIN_NAME = "skills-scaffolding"
+SOURCE_DIR = REPO / "engines" / "antigravity"  # 插件清单与 hook 定义的源文件
 # 插件内路径 → 源文件。hook 进程的工作目录是插件目录，hooks.json 以相对路径调用脚本
 PLUGIN_FILES = {
-    "plugin.json": ANTIGRAVITY_DIR / "plugin.json",
-    "hooks.json": ANTIGRAVITY_DIR / "hooks.json",
+    "plugin.json": SOURCE_DIR / "plugin.json",
+    "hooks.json": SOURCE_DIR / "hooks.json",
     "rules/AGENTS.md": MEMORY_DIR / "memory-rules.md",
     "project_memory.py": MEMORY_DIR / "project_memory.py",
 }
@@ -55,5 +56,8 @@ def uninstall(m: Machine) -> list[Result]:
     root = plugin_dir(m)
     if not (root.is_dir() and _owned(root)):
         return []
-    shutil.rmtree(root)
+    if root.is_symlink():
+        root.unlink()  # 手工链到别处的插件目录：只撤链接，不删链接指向的内容
+    else:
+        shutil.rmtree(root)
     return [(FIX, f"删除插件目录 {root}")]

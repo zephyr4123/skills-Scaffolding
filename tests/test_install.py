@@ -1,11 +1,14 @@
 """install.py 与各引擎适配器单测：全部跑在临时家目录上，验证可重复执行、保留用户已有配置、能撤销。"""
 
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import common  # noqa: E402
@@ -147,6 +150,14 @@ class CodexMemoryTest(MachineCase):
         self.assertEqual(len(ours), 1)
         self.assertIn(str(script), ours[0]["command"])
         self.assertTrue(ours[0]["command"].endswith("--engine codex"))
+
+    def test_hook_change_asks_user_to_trust_again(self):
+        self.seed_user_files()
+        first = codex.memory(self.m, apply=True)
+        self.assertIn(common.ACTION, [level for level, _ in first])
+        self.assertNotIn(common.ACTION, [level for level, _ in codex.memory(self.m, apply=True)])
+        # 只读体检不提示动手：此时什么都还没写
+        self.assertNotIn(common.ACTION, [level for level, _ in codex.memory(common.Machine(self.m.home / "x"), apply=False)])
         text = self.agents()
         self.assertTrue(text.startswith("# 全局备忘\n\n回复用中文。\n"))
         self.assertIn("## 项目记忆\n", text)
@@ -214,6 +225,62 @@ class AntigravityPluginTest(MachineCase):
         antigravity.install(self.m, apply=True)
         antigravity.uninstall(self.m)
         self.assertFalse(self.plugin().exists())
+
+    def test_uninstall_of_symlinked_plugin_keeps_its_target(self):
+        antigravity.install(self.m, apply=True)
+        target = self.m.home / "dev-plugin"
+        self.plugin().rename(target)
+        self.plugin().symlink_to(target)
+        antigravity.uninstall(self.m)
+        self.assertFalse(self.plugin().is_symlink())
+        self.assertTrue((target / "plugin.json").exists())
+
+
+class MainTest(unittest.TestCase):
+    """编排层：在临时家目录上跑 install.main，本机只「装着」Codex 与 Antigravity。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        (self.home / ".codex").mkdir()
+        (self.home / ".gemini" / "config").mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_main(self, *argv):
+        env = {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
+        with mock.patch("pathlib.Path.home", return_value=self.home), \
+                mock.patch("shutil.which", return_value=None), \
+                mock.patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()) as out:
+            code = install.main(list(argv))
+        return code, out.getvalue()
+
+    def shared_links(self):
+        root = self.home / ".agents" / "skills"
+        return {p.name for p in root.iterdir() if p.is_symlink()} if root.is_dir() else set()
+
+    def test_uninstalling_one_engine_keeps_the_shared_skill_root(self):
+        self.run_main()
+        self.assertTrue(self.shared_links())
+        code, out = self.run_main("--uninstall", "--engine", "antigravity")
+        self.assertEqual(code, 0)
+        self.assertTrue(self.shared_links(), "Codex 仍在读 ~/.agents/skills，链接不能被撤")
+        self.assertIn("仍被 Codex 读取", out)
+        self.assertFalse(antigravity.plugin_dir(common.Machine(self.home)).exists())
+        self.run_main("--uninstall")
+        self.assertEqual(self.shared_links(), set())
+
+    def test_manual_actions_are_listed_at_the_end(self):
+        _, out = self.run_main("--engine", "codex")
+        self.assertIn("还需要你手动完成：打开 codex 输入 /hooks", out.splitlines()[-2])
+        _, out = self.run_main("--engine", "codex")
+        self.assertNotIn("还需要你手动完成", out)
+
+    def test_requested_engine_that_is_not_installed(self):
+        code, out = self.run_main("--engine", "claude-code")
+        self.assertEqual(code, 1)
+        self.assertIn("本机没检测到 Claude Code", out)
 
 
 class PluginStatusTest(unittest.TestCase):

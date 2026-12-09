@@ -24,7 +24,7 @@ Codex 与 Antigravity 在项目里不需要装任何东西：它们的 hook 和�
    - 都没有（全新机器）→ `git clone https://github.com/zephyr4123/skills-Scaffolding.git ~/coding/personal/skills-scaffolding`
 2. **体检本机**：`python3 <仓库>/scripts/install.py --check`。
    - 退出码 0 → 本机完整，什么都不装
-   - 有缺口 → `python3 <仓库>/scripts/install.py`（幂等，只补缺）。输出里出现「装完要在 codex 里 /hooks 信任一次」时，告诉用户：打开 codex 输入 `/hooks`，信任 `project_memory.py` 一次
+   - 有缺口 → `python3 <仓库>/scripts/install.py`（幂等，只补缺）。输出末尾列出「还需要你手动完成」的事项时（如在 codex 里 `/hooks` 信任 `project_memory.py`），原样转告用户
 3. **给项目装**：先 `python3 <仓库>/scripts/init_project.py <项目目录> --check`，把它列出的改动讲给用户；用户确认后去掉 `--check` 再跑。它会：
    - 清掉老版本留下的注入（指向脚手架的 `CLAUDE.local.md` / `AGENTS.md` 符号链接、`.gitignore` 里的 `AGENTS.md`）
    - 把这个项目原先存在 `~/.claude/projects/` 下的 Claude 自动记忆搬进 `.memory/`

@@ -4,6 +4,8 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,7 @@ from pathlib import Path
 HOOK_PATH = Path(__file__).resolve().parents[1] / "engines" / "project-memory" / "project_memory.py"
 _spec = importlib.util.spec_from_file_location("project_memory", HOOK_PATH)
 pm = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = pm
 _spec.loader.exec_module(pm)
 
 
@@ -177,6 +180,23 @@ class MainTest(TempHomeCase):
         self.assertEqual(results["antigravity"][:2], (0, "{}"))
         for _, _, err in results.values():
             self.assertIn(str(proj), err)
+
+
+class SystemPythonTest(TempHomeCase):
+    SYSTEM_PYTHON = Path("/usr/bin/python3")
+
+    @unittest.skipUnless(SYSTEM_PYTHON.exists(), "本机没有系统自带的 python3")
+    def test_runs_under_system_python(self):
+        # 引擎按自己的 PATH 调用 python3，可能落到系统自带的旧版本（macOS 为 3.9），hook 必须能在其上运行
+        repo = self.mkdir("home/repo")
+        (repo / ".git").mkdir()
+        for engine in pm.PROTOCOLS:
+            proc = subprocess.run(
+                [str(self.SYSTEM_PYTHON), "-I", str(HOOK_PATH), "--engine", engine],
+                input=json.dumps({"cwd": str(repo)}), capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, f"{engine}: {proc.stderr}")
+            self.assertIn("项目记忆", proc.stdout, engine)
 
 
 if __name__ == "__main__":
