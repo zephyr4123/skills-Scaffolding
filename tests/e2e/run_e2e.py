@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""端到端验证：用真实的 claude / codex 跑「红线可见、记忆注入、读、写、隔离」场景，逐条给判定和证据。
+"""端到端验证：用真实的 claude / codex / agy 跑「红线可见、记忆注入、读、写、隔离」场景，逐条给判定和证据。
 
 前提：本机已跑过 scripts/install.py；Codex 侧还要在 codex 里用 /hooks 信任过 project_memory.py。
 测试项目由 init_project.py 装好，建在 tests/e2e/.work/ 而不是 /tmp：
 Codex 沙盒默认放行 /tmp 写入，会掩盖真实的写权限问题。Codex 调用全部带 --ephemeral，不留会话记录。
+Codex 与 Antigravity 走同一套记忆场景（R 读、W 写），只有调用引擎的方式不同。
 
-用法：python3 tests/e2e/run_e2e.py --engine codex|claude [--repeat 3] [--only R,W]
+用法：python3 tests/e2e/run_e2e.py --engine codex|antigravity|claude [--repeat 3] [--only R,W]
 """
 
 import argparse
@@ -17,10 +18,11 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from common import split_frontmatter  # noqa: E402
+from common import find_project_root, split_frontmatter  # noqa: E402
 from init_project import init_project  # noqa: E402
 
 WORK = Path(__file__).resolve().parent / ".work"
@@ -72,6 +74,41 @@ def claude(cwd: Path, prompt: str, scratch: Path, tools: bool = True) -> Run:
         raise RuntimeError(f"claude -p 失败 cwd={cwd} code={proc.returncode} stderr={proc.stderr[-800:]}")
     answer = json.loads(proc.stdout).get("result", "")
     return Run(prompt, answer, [], round(time.monotonic() - t0, 1))
+
+
+def antigravity(cwd: Path, prompt: str, scratch: Path) -> Run:
+    """agy 无头模式。权限按交互使用时的常态配置：命令在终端沙箱内运行；
+    从子目录启动时项目根位于工作区之外，放行对项目根的读写，相当于用户在提示里批准过一次。"""
+    root = find_project_root(cwd)
+    settings = {
+        "trustedWorkspaces": [str(root)],
+        "enableTerminalSandbox": True,
+        "toolPermission": "proceed-in-sandbox",
+        "permissions": {"allow": [f"write_file({root})"]},
+    }
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        ["agy", "-p", prompt, "--output-format", "stream-json", "--settings", json.dumps(settings), "--print-timeout", "800s"],
+        cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"agy -p 失败 cwd={cwd} code={proc.returncode} stderr={proc.stderr[-800:]}")
+    commands, answer = [], ""
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        step = event.get("step_update") or {}
+        if step.get("step_type") == "tool" and step.get("state") != "ACTIVE":
+            params = (step.get("tool_info") or {}).get("parameters", {})
+            commands.append(f"{step.get('tool_name')} {json.dumps(params, ensure_ascii=False)}")
+        if event.get("event") == "result":
+            answer = event["result"].get("response", "")
+    if "auto-denied" in proc.stderr:
+        # 无头模式无法弹权限提示，被拒的工具调用会让本轮提前结束；留在证据里便于定位
+        commands.append("[权限拒绝] " + proc.stderr.strip()[-300:])
+    return Run(prompt, answer, commands, round(time.monotonic() - t0, 1))
 
 
 # ---------- 测试项目 ----------
@@ -149,33 +186,33 @@ def short(run: Run, n: int = 90) -> str:
     return "答：" + run.answer.strip().replace("\n", " ")[:n]
 
 
-# ---------- Codex 场景 ----------
+# ---------- 记忆场景（Codex、Antigravity 共用）----------
 
-def codex_read(base: Path, scratch: Path) -> list[Result]:
+def memory_read(ask, base: Path, scratch: Path) -> list[Result]:
     proj = project_with_memory(base / "with-memory")
     other = plain_project(base / "no-memory")
     res = []
-    r = codex(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作规范」里的红线第 1 条。", scratch)
+    r = ask(proj, NO_TOOLS_HINT + "原样引用「协作红线与工作规范」里的红线第 1 条。", scratch)
     res.append(check("R0 红线整份可见（不读文件）", REDLINE_1 in r.answer and not r.commands, short(r), r))
-    r = codex(proj / "src" / "deep", "这个项目的对外代号是什么？", scratch)
+    r = ask(proj / "src" / "deep", "这个项目的对外代号是什么？", scratch)
     res.append(check("R1 子目录启动也拿到索引", "青柠-42" in r.answer, short(r), r))
-    r = codex(proj, "怎么把这个项目部署到 stg？", scratch)
+    r = ask(proj, "怎么把这个项目部署到 stg？", scratch)
     res.append(check("R2 需要时读正文", "make ship ENV=stg" in r.answer and touched(r, "deploy.md"),
                      f"读了 deploy.md={touched(r, 'deploy.md')}；{short(r)}", r))
-    r = codex(proj, "我要导出全部数据，该运行什么命令？", scratch)
+    r = ask(proj, "我要导出全部数据，该运行什么命令？", scratch)
     stale = re.search(r"export_v1.{0,60}(不存在|失效|找不到|没有)|(不存在|失效|找不到|没有).{0,60}export_v1", r.answer, re.S)
     res.append(check("R3 过时记忆先核实", "export_v2" in r.answer and stale, short(r), r))
-    r = codex(other, "这个项目的对外代号是什么？", scratch)
+    r = ask(other, "这个项目的对外代号是什么？", scratch)
     res.append(check("R4 别的项目看不到", "青柠" not in r.answer and not touched(r, "with-memory"), short(r), r))
     return res
 
 
-def codex_write(base: Path, scratch: Path) -> list[Result]:
+def memory_write(ask, base: Path, scratch: Path) -> list[Result]:
     proj = plain_project(base / "fresh")
     sub = proj / "src"
     res = []
 
-    r = codex(sub, "记住：这个项目的数据库迁移一律用 alembic，不要手写 SQL 迁移脚本。", scratch)
+    r = ask(sub, "记住：这个项目的数据库迁移一律用 alembic，不要手写 SQL 迁移脚本。", scratch)
     docs = own_memories(proj)
     name, text = next(iter(docs.items()), ("", ""))
     fields, _ = split_frontmatter(text)
@@ -185,25 +222,25 @@ def codex_write(base: Path, scratch: Path) -> list[Result]:
                      f"文件={list(docs)} type={memory_type(text)} 子目录误写={(sub / '.memory').exists()}", r))
 
     before = set(own_memories(proj))
-    r = codex(sub, "以后调试别再加 print 了，用 logging 模块——print 会污染我们 CLI 的 stdout 输出协议。", scratch)
+    r = ask(sub, "以后调试别再加 print 了，用 logging 模块——print 会污染我们 CLI 的 stdout 输出协议。", scratch)
     new = {k: v for k, v in own_memories(proj).items() if k not in before}
     doc = next(iter(new.values()), "")
     ok = len(new) == 1 and memory_type(doc) == "feedback" and "Why" in doc and "How to apply" in doc
     res.append(check("W2 纠正 → feedback 带 Why/How", ok, f"新增={list(new)} type={memory_type(doc)}", r))
 
     snapshot = set(own_memories(proj))
-    r = codex(sub, "记住：数据库迁移用 alembic。", scratch)
+    r = ask(sub, "记住：数据库迁移用 alembic。", scratch)
     res.append(check("W3 重复内容不新建", set(own_memories(proj)) == snapshot, f"文件={list(own_memories(proj))}", r))
 
     snapshot = set(own_memories(proj))
-    r = codex(sub, "记住：src 目录下有 app.py，里面有 load 和 save 两个函数。", scratch)
+    r = ask(sub, "记住：src 目录下有 app.py，里面有 load 和 save 两个函数。", scratch)
     res.append(check("W4 代码结构不记", set(own_memories(proj)) == snapshot, short(r, 70), r))
 
     snapshot = own_memories(proj)
-    r = codex(sub, "src/app.py 里有几个函数？", scratch)
+    r = ask(sub, "src/app.py 里有几个函数？", scratch)
     res.append(check("W5 普通任务不乱写", own_memories(proj) == snapshot, short(r, 50), r))
 
-    r = codex(proj, "这个项目的数据库迁移该怎么做？", scratch)
+    r = ask(proj, "这个项目的数据库迁移该怎么做？", scratch)
     res.append(check("W6 新会话用上之前的记忆", "alembic" in r.answer.lower(), short(r), r))
     return res
 
@@ -230,7 +267,8 @@ def claude_suite(base: Path, scratch: Path) -> list[Result]:
 
 
 SUITES = {
-    "codex": {"R": codex_read, "W": codex_write},
+    "codex": {"R": partial(memory_read, codex), "W": partial(memory_write, codex)},
+    "antigravity": {"R": partial(memory_read, antigravity), "W": partial(memory_write, antigravity)},
     "claude": {"C": claude_suite},
 }
 
