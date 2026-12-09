@@ -8,8 +8,9 @@
 ![Skills](https://img.shields.io/badge/skills-22-blue)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97706)
 ![Codex](https://img.shields.io/badge/Codex-supported-10A37F)
+![Antigravity](https://img.shields.io/badge/Antigravity-supported-4285F4)
 
-*Claude Code 与 Codex 双引擎：读同一份红线、写同一个 `.memory/`，各用自己最擅长的方式*
+*Claude Code、Codex 与 Antigravity 三引擎：读同一份红线、写同一个 `.memory/`，各用自己最擅长的方式*
 
 </div>
 
@@ -17,9 +18,9 @@
 
 它做三件事：
 
-1. **收编 skill**：散落的 skill 收进一个有版本管理的仓库，链进两个引擎的全局 skill 目录。每台机器装一次，所有项目共用
-2. **给项目装红线**：主人的红线、写代码与验证标准、工作习惯，写进项目的 `AGENTS.md`。两个引擎每次会话都整份加载，不可能看漏
-3. **给项目装共享记忆**：`.memory/` 随 git 走。Claude Code 把它当作自己的自动记忆读写，Codex 由 hook 注入索引——谁写的另一边都能用
+1. **收编 skill**：散落的 skill 收进一个有版本管理的仓库，链进各引擎的全局 skill 目录。每台机器装一次，所有项目共用
+2. **给项目装红线**：主人的红线、写代码与验证标准、工作习惯，写进项目的 `AGENTS.md`。各引擎每次会话都整份加载，不可能看漏
+3. **给项目装共享记忆**：`.memory/` 随 git 走。Claude Code 把它当作自己的自动记忆读写，Codex 与 Antigravity 由 hook 注入索引——任一引擎写的，其他引擎都能用
 
 > 这份 README 写给两类读者：**人类**看[快速开始](#快速开始)；**AI 助手**看[给 AI 助手的操作手册](#给-ai-助手的操作手册)。
 
@@ -41,7 +42,7 @@
 
 ## 快速开始
 
-前提：git、python3（3.10+，只用标准库），Claude Code 与 Codex 至少装了一个。
+前提：git、python3（3.10+，只用标准库），Claude Code、Codex、Antigravity 至少装了一个。
 
 ### 1. 每台机器一次：装机器层
 
@@ -56,19 +57,21 @@ python3 ~/coding/personal/skills-scaffolding/scripts/install.py
 |---|---|
 | Claude Code | 适用的 skill 链进 `~/.claude/skills`；装第三方插件；注入 MCP（user scope）。**自带的自动记忆保持开启，不动** |
 | Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、关原生 `memories`；装项目记忆 SessionStart hook；全局 `~/.codex/AGENTS.md` 写入记忆读写规则 |
+| Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`** |
 
 > ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义变了才需要重新信任。
 
 ```bash
-python3 scripts/install.py --check       # 只读体检，有缺口退出码 1
-python3 scripts/install.py --uninstall   # 撤掉 skill 链接与 Codex 记忆组件（插件、MCP、config 值不动）
+python3 scripts/install.py --check                 # 只读体检，有缺口退出码 1
+python3 scripts/install.py --engine antigravity    # 只处理指定引擎（可重复），其余引擎不动
+python3 scripts/install.py --uninstall             # 撤掉 skill 链接与各引擎的记忆组件（第三方插件、MCP、config 值不动）
 ```
 
 已存在的同名**真实目录**一律跳过，不接管；仓库里删掉的 skill，留在 skill 根里的失效链接会被清掉。
 
 ### 2. 每个项目一次：装项目层
 
-在项目里对 Claude Code 或 Codex 说一句：
+在项目里对任一引擎说一句：
 
 > **安装 zephyr-scaffold-init 脚手架**
 
@@ -91,9 +94,10 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 | | 机器层（每台机器一次） | 项目层（每个项目一次，跟 git 走） |
 |---|---|---|
-| **两个引擎共享** | `skills/` 链进各自的 skill 根 | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
+| **各引擎共享** | `skills/` 按 skill 根链接（`~/.agents/skills` 由 Codex 与 Antigravity 共用） | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
 | **Claude Code** | 什么都不加，自带自动记忆照常工作 | `CLAUDE.md` 里一行 `@AGENTS.md`；`.claude/settings.local.json` 的 `autoMemoryDirectory` 指向 `.memory` |
 | **Codex** | hook、记忆读写规则、上下文 100 万、关原生 memories | 不用装，hook 自己找到 `.memory/` |
+| **Antigravity** | 自有插件：记忆读写规则 + hook | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
 
 项目层的内容来自 `seed/`：
 
@@ -105,8 +109,9 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 - **skill 是工具，留在机器上**：项目里不建 skill 目录，所有项目共用全局那一份。记忆和红线是知识，才跟项目走
 - **红线进入口文件，不进记忆**：记忆加载时只露出索引里的一行摘要，正文要模型自己去读——红线藏在记忆里，哪次忘了翻就等于失效。入口文件每次整份加载，看不见是不可能的
 - **红线只有一份**：写在 `AGENTS.md`，Claude 侧由 `CLAUDE.md` 里的 `@AGENTS.md` 引入（项目同时有这两个文件时，Claude 默认只读 `CLAUDE.md`）。路径在项目内，过得了 Claude Code 的外部引用闸。不写两份，免得改一边忘一边
-- **记忆共享，管法不同**：Claude Code 本身很会写记忆，不给它加规则，只把自动记忆目录指向 `.memory/`。Codex 原生记忆不分项目、整份注入，所以关掉，改由 hook 注入本项目索引，再用全局 `AGENTS.md` 里的读写规则教它怎么写。记忆格式统一以 Claude Code 为准
-- **Codex 的读写规则放机器层**：它是对 Codex 的适配，不是项目知识；放进项目 `AGENTS.md` 的话，Claude 读到也会被它框住
+- **记忆共享，管法不同**：Claude Code 本身很会写记忆，不给它加规则，只把自动记忆目录指向 `.memory/`。Codex 原生记忆不分项目、整份注入，所以关掉；Antigravity 没有可指向项目目录的原生记忆。这两个引擎都由 hook 注入本项目索引，再用机器层的读写规则教它们怎么写。记忆格式统一以 Claude Code 为准
+- **记忆读写规则放机器层**：它是对 Codex 与 Antigravity 的适配，不是项目知识；放进项目 `AGENTS.md` 的话，Claude 读到也会被它框住
+- **引擎适配互不耦合**：`scripts/adapters/` 一个引擎一个模块，模块之间互不引用，由 `install.py` 编排。跨引擎共享的只有两样：`engines/project-memory/`（hook 脚本与读写规则；各引擎的 hook 输入输出协议不同，由 `--engine` 显式选择）和按 skill 根统一处理的 skill 链接
 - **`autoMemoryDirectory` 写进 `settings.local.json`**：这个设置只接受绝对路径，进 git 就会在别的机器上指错地方，所以每台机器各写一次，并由 `.gitignore` 挡住
 
 ## 同步规则
@@ -126,9 +131,9 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 ## 引擎适配
 
-### 哪 4 个 skill 在 Codex 上跑不了
+### 哪 4 个 skill 只能在 Claude Code 上跑
 
-每个 skill 的 frontmatter 都有 `engines:` 字段（CI 校验），索引和路由记忆里标 **⚙️CC**：
+每个 skill 的 frontmatter 都有 `engines:` 字段（CI 校验），索引和路由记忆里标 **⚙️CC**。Antigravity 与 Codex 读同一个 skill 根，能用的 skill 完全相同，`engines:` 里两者须一并声明（CI 校验）：
 
 | Skill | 原因 |
 |---|---|
@@ -148,21 +153,32 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 - **AGENTS.md 不支持引入其他文件**：`@path` 语法不存在，`project_doc_fallback_filenames` 只接受文件名不接受路径。SessionStart hook 的 `additionalContext` 是唯一能把文件内容确定性放进上下文的官方通道
 - **上下文窗口**：配置写 100 万，实际生效 = min(配置, 模型上限) × 95%。gpt-6-astra 的上限是 87.2 万，实测会话里生效的是 828,400
 
+### Antigravity 的几个必知差异（agy CLI 1.5.27 实测）
+
+- **AGENTS.md 原生加载**：从启动目录逐级向上直到仓库根，沿途每一级的 `AGENTS.md` 都会加载，项目层因此无需任何 Antigravity 专属文件。规则文件支持 `@[标签](路径)` 引入，路径以该文件所在目录为基准（本脚手架未使用，红线仍只写一份）
+- **skill 根与 Codex 共用**：原生读取 `~/.agents/skills`（内置文档未写明，实测确认），也读 `~/.gemini/config/skills`。本脚手架只链前者，避免同一 skill 出现两份
+- **没有可指向项目的原生记忆**：会话数据按会话隔离存放（`~/.gemini/antigravity-cli/brain/<会话 ID>/`），不跨会话复用，所以与 Codex 一样由 hook 注入项目索引
+- **以插件交付机器层组件**：插件目录整体归本脚手架所有，`agy plugin list` 可见，`agy plugin disable skills-scaffolding` 可停用，卸载即删除该目录；不与用户自己的 `~/.gemini/config/hooks.json`、`rules/` 合并
+- **hook 的工作目录是插件目录**：会话目录只在载荷的 `cwd` / `workspacePaths` 里，hook 脚本不得退回进程目录；输出按 protojson 严格解析，多一个键整段作废
+- **SessionStart 只在新会话触发**：没有上下文压缩后的重新注入，读写规则里因此写明「找不到索引时直接读 `.memory/MEMORY.md`」
+- **从子目录启动时**：工作区就是该子目录，项目根的 `.memory/` 位于工作区之外。读取在 auto 模式下默认放行，写入会弹权限提示——批准一次或在项目根启动即可
+- **规则体积**：单个规则文件上限 24,000 字节，常驻规则共享 2 万 token 预算，超出部分降级为路径指针。红线约 11.6 KB，在上限之内
+
 ---
 
 ## 给 AI 助手的操作手册
 
-如果你是一个 Claude Code 或 Codex 会话，用户让你操作这个脚手架，按下表办事。仓库默认在 `~/coding/personal/skills-scaffolding`，不在就 `readlink ~/.claude/skills/zephyr-scaffold-init`（或 `~/.agents/skills/…`）上溯三级。
+如果你是一个 Claude Code、Codex 或 Antigravity 会话，用户让你操作这个脚手架，按下表办事。仓库默认在 `~/coding/personal/skills-scaffolding`，不在就 `readlink ~/.claude/skills/zephyr-scaffold-init`（或 `~/.agents/skills/…`）上溯三级。
 
 | 用户意图 | 你该做的 |
 |---|---|
 | "安装 zephyr-scaffold-init 脚手架" / "同步脚手架" | 调用 `zephyr-scaffold-init` skill；本机没有这个 skill 就先跑下一行恢复环境 |
 | 恢复 / 检查本机环境 | `python3 <仓库>/scripts/install.py --check`（只读）；**有缺口时**才跑 `python3 <仓库>/scripts/install.py` |
-| 收编一个新 skill | 复制进 `skills/<领域>/`（去掉内嵌 `.git`，保留 LICENSE）→ frontmatter 加 `engines:`（依赖某引擎专有能力或写死 `.claude/` 路径的只写那一个，CI 校验）→ README 索引加一行并更新分组计数与徽章 → `seed/memory/` 里对应的路由记忆加一条（仅 Claude 可用的标 ⚙️CC）→ 跑 `install.py` |
+| 收编一个新 skill | 复制进 `skills/<领域>/`（去掉内嵌 `.git`，保留 LICENSE）→ frontmatter 加 `engines:`（依赖某引擎专有能力或写死 `.claude/` 路径的只写那一个；Codex 与 Antigravity 共用 skill 根，须一并声明；CI 校验）→ README 索引加一行并更新分组计数与徽章 → `seed/memory/` 里对应的路由记忆加一条（仅 Claude 可用的标 ⚙️CC）→ 跑 `install.py` |
 | 新增一个第三方插件 | `catalog/` 建档案 → `install.manifest` 加 `plugin` 行 → README 插件表加一行 → 插件含 skill 则路由记忆加一条 → 跑 `install.py` |
 | 收编一个新 MCP | `mcp/registry.json` 加条目（家目录写 `${HOME}`，凭据只记 `env_required` 键名）→ `catalog/mcp-<name>.md` 档案 → README MCP 表 + `seed/memory/mcp-tools.md` 各加一条 → 跑 `install.py` |
 | 改红线或工作习惯 | 改 `seed/redlines.md` → 发版 → 各项目重跑 `init_project.py` 同步 |
-| 改 Codex 的记忆读写规则 | 改 `engines/codex/memory-rules.md` → 重跑 `install.py` |
+| 改记忆读写规则（Codex 与 Antigravity 共用） | 改 `engines/project-memory/memory-rules.md` → 重跑 `install.py` |
 | 更新脚手架 | 仓库 `git pull` → 重跑 `install.py` → 各项目重跑 `init_project.py` |
 
 硬性规则：
@@ -178,12 +194,15 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 ```
 skills/             收编的 skill，按领域分组；frontmatter 的 engines: 决定链进哪个引擎
 seed/               项目层种子：redlines.md（红线区块）+ memory/（种子记忆，Claude 记忆格式）
-engines/codex/      Codex 适配：project_memory.py（SessionStart hook）+ memory-rules.md（读写规则）
+engines/
+  project-memory/   跨引擎共享的项目记忆组件：project_memory.py（SessionStart hook，--engine 选协议）+ memory-rules.md（读写规则）
+  antigravity/      Antigravity 插件源：plugin.json、hooks.json（安装时与 project-memory 装配成插件）
 scripts/
-  install.py        机器层：安装 / 体检（--check）/ 卸载（--uninstall）
+  install.py        机器层编排：skill 按根链接，再逐个调用引擎适配器；安装 / 体检（--check）/ 卸载（--uninstall）
+  adapters/         引擎适配器，一个引擎一个模块、互不引用：claude_code、codex、antigravity；plugin_cli 为前两者共用的插件安装流程
   init_project.py   项目层：安装与同步（--check 只预览）
-  common.py         两者共用：frontmatter、内容指纹、受管区块
-tests/              单测 + 仓库门禁（CI 跑）；e2e/ 是用真实 claude / codex 跑的端到端验证
+  common.py         共用：本机布局与引擎探测、frontmatter、内容指纹、受管区块
+tests/              单测 + 仓库门禁（CI 跑）；e2e/ 是用真实 claude / codex / agy 跑的端到端验证
 catalog/            第三方插件与 MCP 档案：本体由上游管理，这里记来源、装法、用途、坑
 mcp/registry.json   MCP 登记册（单一来源，凭据只记键名）
 install.manifest    第三方插件清单
@@ -193,17 +212,18 @@ VERSION             版本号；main 上出现新值即自动打 tag 发 Release
 
 ```bash
 python3 -m unittest discover -s tests          # 单测 + 仓库门禁，CI 同款
-python3 tests/e2e/run_e2e.py --engine codex    # 真实 codex：注入、读、写、隔离
+python3 tests/e2e/run_e2e.py --engine codex          # 真实 codex：注入、读、写、隔离
+python3 tests/e2e/run_e2e.py --engine antigravity    # 真实 agy：与 codex 同一套场景
 python3 tests/e2e/run_e2e.py --engine claude   # 真实 claude：红线可见、记忆写进 .memory
 ```
 
-仓库门禁（`tests/test_repo.py`）会检查：每个 skill 有合法的 `engines:`、种子记忆格式合规且与索引一一对应、红线不超过 200 行、全仓不再出现已退役的文件名。
+仓库门禁（`tests/test_repo.py`）会检查：每个 skill 有合法的 `engines:`、共用 skill 根的引擎一并声明、种子记忆格式合规且与索引一一对应、红线不超过 200 行、全仓不再出现已退役的文件名。
 
 ---
 
 ## 收编的 Skill（skills/）
 
-> 标 **⚙️CC** 的只能在 Claude Code 上跑（原因见[引擎适配](#引擎适配)），其余两个引擎通用。**命名约定：`zephyr-` 前缀 = 自写，无前缀 = 外部收编（保留上游原名）。**权威判据是每个 skill frontmatter 里的 `engines:` 字段，CI 会校验。
+> 标 **⚙️CC** 的只能在 Claude Code 上跑（原因见[引擎适配](#引擎适配)），其余三个引擎通用。**命名约定：`zephyr-` 前缀 = 自写，无前缀 = 外部收编（保留上游原名）。**权威判据是每个 skill frontmatter 里的 `engines:` 字段，CI 会校验。
 
 ### design — 设计品味（10 个）
 
@@ -290,7 +310,7 @@ codex plugin add swiftui-pro@swiftui-agent-skill
 
 ## 收编的 MCP（mcp/）
 
-> **裁决（2026-08-25）：MCP 暂只做 Claude Code 侧**（注入 user scope），Codex 侧暂不管——这是范围裁决不是能力结论，registry 的 `engines` 字段已为将来扩 Codex 留位。
+> **裁决（2026-08-25）：MCP 暂只做 Claude Code 侧**（注入 user scope），Codex 与 Antigravity 侧暂不管——这是范围裁决不是能力结论，registry 的 `engines` 字段已为将来扩展其他引擎留位。
 
 机制与 skill 收编同构，但收编单位不同——**MCP 收编的是「配置 + 档案」，不是内容副本**（server 本体活在 npm / 上游服务里）：
 
@@ -312,7 +332,7 @@ codex plugin add swiftui-pro@swiftui-agent-skill
 一行一条，空格分隔，`#` 开头是注释：
 
 ```
-# plugin <市场来源（github repo 或 URL；引擎内建的市场填 -）> <插件@市场> [适用引擎，逗号分隔，省略=两个都装]
+# plugin <市场来源（github repo 或 URL；引擎内建的市场填 -）> <插件@市场> [适用引擎，逗号分隔，省略=Claude Code 与 Codex 都装]
 plugin twostraws/swiftui-agent-skill swiftui-pro@swiftui-agent-skill claude-code,codex
 ```
 

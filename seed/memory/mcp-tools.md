@@ -6,7 +6,7 @@ metadata:
   type: reference
 ---
 
-以下 MCP 仅注入 Claude Code 的 user scope，Codex 会话中不可用。工具缺失时，在脚手架仓库运行 `python3 scripts/install.py --check` 对账。
+以下 MCP 仅注入 Claude Code 的 user scope，Codex 与 Antigravity 会话中不可用。工具缺失时，在脚手架仓库运行 `python3 scripts/install.py --check` 对账。
 
 - **浏览器自动化与 UI 闭环取证**：`playwright`（导航、点击、快照、截图、网络观测）；仅在需要用户真实 Chrome 登录态时改用 claude-in-chrome
 - **图标检索**：`iconify`（跨图标集语义检索并获取 SVG）
