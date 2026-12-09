@@ -72,6 +72,14 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(sha, "abc123")
         self.assertIsNone(common.read_block("无区块", "demo"))
 
+    def test_shell_style_block_roundtrip(self):
+        original = "export A=1\n"
+        text = common.upsert_block(original, "demo", "export B=2", style=common.SHELL)
+        self.assertEqual(text, "export A=1\n\n# demo\nexport B=2\n# /demo\n")
+        self.assertEqual(common.read_block(text, "demo", style=common.SHELL), ("export B=2", None))
+        self.assertIsNone(common.read_block(text, "demo"))  # 两种写法互不误认
+        self.assertEqual(common.remove_block(text, "demo", style=common.SHELL), original)
+
     def test_remove_block_restores_original(self):
         original = "# 标题\n\n正文\n"
         self.assertEqual(common.remove_block(common.upsert_block(original, "demo", "x"), "demo"), original)

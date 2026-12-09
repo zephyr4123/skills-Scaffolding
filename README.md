@@ -57,7 +57,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/install.py
 |---|---|
 | Claude Code | 适用的 skill 链进 `~/.claude/skills`；装第三方插件；注入 MCP（user scope）。**自带的自动记忆保持开启，不动** |
 | Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、关原生 `memories`；装项目记忆 SessionStart hook；全局 `~/.codex/AGENTS.md` 写入记忆读写规则 |
-| Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`** |
+| Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`**；在 `~/.zshrc` 的受管区块中写入 agy 自动压缩阈值（400K，与 Claude Code 对齐） |
 
 > ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义变了才需要重新信任。
 
@@ -97,7 +97,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 | **各引擎共享** | `skills/` 按 skill 根链接（`~/.agents/skills` 由 Codex 与 Antigravity 共用） | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
 | **Claude Code** | 什么都不加，自带自动记忆照常工作 | `CLAUDE.md` 里一行 `@AGENTS.md`；`.claude/settings.local.json` 的 `autoMemoryDirectory` 指向 `.memory` |
 | **Codex** | hook、记忆读写规则、上下文 100 万、关原生 memories | 不用装，hook 自己找到 `.memory/` |
-| **Antigravity** | 自有插件：记忆读写规则 + hook | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
+| **Antigravity** | 自有插件：记忆读写规则 + hook；`~/.zshrc` 中的自动压缩阈值 | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
 
 项目层的内容来自 `seed/`：
 
@@ -162,6 +162,11 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 - **hook 的工作目录是插件目录**：会话目录只在载荷的 `cwd` / `workspacePaths` 里，hook 脚本不得退回进程目录；输出按 protojson 严格解析，多一个键整段作废
 - **SessionStart 只在新会话触发**：没有上下文压缩后的重新注入，读写规则里因此写明「找不到索引时直接读 `.memory/MEMORY.md`」
 - **从子目录启动时**：工作区就是该子目录，项目根的 `.memory/` 位于工作区之外。读取在 auto 模式下默认放行，写入会弹权限提示——批准一次或在项目根启动即可
+- **自动压缩阈值只能经环境变量设置**：`settings.json` 没有对应的键，agy 只读取环境变量 `AGY_CLI_AUTO_COMPACT_OVERRIDE`，取值可写 token 数（`700000`）、`K` / `M` 简写（`400K`、`0.5M`）或百分比（`80%`），上限为模型的上下文窗口。本脚手架据此处理：
+  - **写入位置**：`~/.zshrc`（设置了 `ZDOTDIR` 时为 `$ZDOTDIR/.zshrc`）末尾的受管区块 `# skills-scaffolding:antigravity-env`，值为 `400K`，与 Claude Code 的自动压缩阈值对齐；配置文件是符号链接时写入其指向的文件
+  - **生效条件**：环境变量只在 shell 启动时读入，只对从终端启动的 agy 生效。写入前已打开的终端须先执行 `source ~/.zshrc`（或新开终端）再启动 agy，否则仍按服务端默认值压缩；安装结束时会列出这一步
+  - **确认方法**：在 agy 中输入 `/context`，生效时显示设定的阈值，未生效时显示「Auto-compact at server default」
+  - **不覆盖用户设置**：配置文件中已自行设置该变量的，跳过不写；登录 shell 不是 zsh 的，不修改配置，只提示手动设置；卸载只移除该区块
 - **规则体积**：单个规则文件上限 24,000 字节，常驻规则共享 2 万 token 预算，超出部分降级为路径指针。红线约 11.6 KB，在上限之内
 
 ---
@@ -179,6 +184,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 | 收编一个新 MCP | `mcp/registry.json` 加条目（家目录写 `${HOME}`，凭据只记 `env_required` 键名）→ `catalog/mcp-<name>.md` 档案 → README MCP 表 + `seed/memory/mcp-tools.md` 各加一条 → 跑 `install.py` |
 | 改红线或工作习惯 | 改 `seed/redlines.md` → 发版 → 各项目重跑 `init_project.py` 同步 |
 | 改记忆读写规则（Codex 与 Antigravity 共用） | 改 `engines/project-memory/memory-rules.md` → 重跑 `install.py` |
+| 改 agy 自动压缩阈值 | 改 `scripts/adapters/antigravity.py` 的 `AUTO_COMPACT_THRESHOLD` → 重跑 `install.py --engine antigravity` → 已打开的终端 `source ~/.zshrc` 后重启 agy，`/context` 确认 |
 | 更新脚手架 | 仓库 `git pull` → 重跑 `install.py` → 各项目重跑 `init_project.py` |
 
 硬性规则：

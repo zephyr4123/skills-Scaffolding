@@ -3,6 +3,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -204,19 +206,19 @@ class AntigravityPluginTest(MachineCase):
         self.assertEqual((config / "hooks.json").read_text(encoding="utf-8"), '{"mine": {}}\n')
 
     def test_check_mode_changes_nothing(self):
-        self.assertTrue(changed(antigravity.install(self.m, apply=False)))
+        self.assertTrue(changed(antigravity.plugin(self.m, apply=False)))
         self.assertFalse(self.plugin().exists())
 
     def test_second_run_is_noop_and_drift_is_repaired(self):
-        antigravity.install(self.m, apply=True)
-        self.assertEqual(changed(antigravity.install(self.m, apply=True)), [])
+        antigravity.plugin(self.m, apply=True)
+        self.assertEqual(changed(antigravity.plugin(self.m, apply=True)), [])
         (self.plugin() / "rules" / "AGENTS.md").write_text("被改过\n", encoding="utf-8")
-        self.assertEqual(changed(antigravity.install(self.m, apply=True)), ["插件 skills-scaffolding：写入 rules/AGENTS.md"])
+        self.assertEqual(changed(antigravity.plugin(self.m, apply=True)), ["插件 skills-scaffolding：写入 rules/AGENTS.md"])
 
     def test_foreign_directory_with_same_name_is_not_taken_over(self):
         self.plugin().mkdir(parents=True)
         (self.plugin() / "plugin.json").write_text('{"name": "someone-else"}', encoding="utf-8")
-        results = antigravity.install(self.m, apply=True)
+        results = antigravity.plugin(self.m, apply=True)
         self.assertEqual([level for level, _ in results], [common.SKIP])
         self.assertEqual(antigravity.uninstall(self.m), [])
         self.assertTrue((self.plugin() / "plugin.json").exists())
@@ -236,6 +238,81 @@ class AntigravityPluginTest(MachineCase):
         self.assertTrue((target / "plugin.json").exists())
 
 
+class AntigravityAutoCompactTest(unittest.TestCase):
+    """agy 自动压缩阈值：写进 zsh 配置文件的受管区块。"""
+
+    USER_RC = "# 用户自己的配置\nexport PATH=\"$HOME/bin:$PATH\"\n"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        self.m = common.Machine(home=self.home, shell="zsh")
+        self.rc = self.home / ".zshrc"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def levels(self, results):
+        return [level for level, _ in results]
+
+    def test_writes_block_and_keeps_user_content(self):
+        self.rc.write_text(self.USER_RC, encoding="utf-8")
+        first = antigravity.auto_compact(self.m, apply=True)
+        self.assertEqual(self.levels(first), [common.FIX, common.ACTION])
+        text = self.rc.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(self.USER_RC))
+        self.assertIn("export AGY_CLI_AUTO_COMPACT_OVERRIDE=400K\n", text)
+        # 再跑一次无改动，也不再提示 source
+        self.assertEqual(self.levels(antigravity.auto_compact(self.m, apply=True)), [common.OK])
+
+    @unittest.skipUnless(shutil.which("zsh"), "本机没有 zsh")
+    def test_block_is_valid_zsh(self):
+        antigravity.auto_compact(self.m, apply=True)
+        proc = subprocess.run(["zsh", "-f", "-c", f"source {self.rc}; print -r -- $AGY_CLI_AUTO_COMPACT_OVERRIDE"],
+                              capture_output=True, text=True, env={"PATH": os.environ["PATH"]}, timeout=30)
+        self.assertEqual(proc.stdout.strip(), "400K", proc.stderr)
+
+    def test_check_mode_changes_nothing(self):
+        self.assertEqual(self.levels(antigravity.auto_compact(self.m, apply=False)), [common.FIX])
+        self.assertFalse(self.rc.exists())
+
+    def test_users_own_setting_is_respected(self):
+        own = self.USER_RC + "export AGY_CLI_AUTO_COMPACT_OVERRIDE=80%\n"
+        self.rc.write_text(own, encoding="utf-8")
+        self.assertEqual(self.levels(antigravity.auto_compact(self.m, apply=True)), [common.SKIP])
+        self.assertEqual(self.rc.read_text(encoding="utf-8"), own)
+
+    def test_other_shells_get_a_manual_step_instead(self):
+        m = common.Machine(home=self.home, shell="bash")
+        results = antigravity.auto_compact(m, apply=True)
+        self.assertEqual(self.levels(results), [common.ACTION])
+        self.assertIn("export AGY_CLI_AUTO_COMPACT_OVERRIDE=400K", results[0][1])
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_zdotdir_is_respected(self):
+        zdotdir = self.home / "zsh"
+        zdotdir.mkdir()
+        antigravity.auto_compact(common.Machine(home=self.home, shell="zsh", zdotdir=zdotdir), apply=True)
+        self.assertTrue((zdotdir / ".zshrc").exists())
+        self.assertFalse(self.rc.exists())
+
+    def test_symlinked_rc_is_written_through(self):
+        target = self.home / "dotfiles" / "zshrc"
+        target.parent.mkdir()
+        target.write_text(self.USER_RC, encoding="utf-8")
+        self.rc.symlink_to(target)
+        antigravity.auto_compact(self.m, apply=True)
+        self.assertTrue(self.rc.is_symlink())
+        self.assertIn("AGY_CLI_AUTO_COMPACT_OVERRIDE=400K", target.read_text(encoding="utf-8"))
+
+    def test_uninstall_removes_only_the_block(self):
+        self.rc.write_text(self.USER_RC, encoding="utf-8")
+        antigravity.install(self.m, apply=True)
+        antigravity.uninstall(self.m)
+        self.assertEqual(self.rc.read_text(encoding="utf-8"), self.USER_RC)
+        self.assertEqual(antigravity.uninstall(self.m), [])
+
+
 class MainTest(unittest.TestCase):
     """编排层：在临时家目录上跑 install.main，本机只「装着」Codex 与 Antigravity。"""
 
@@ -249,7 +326,8 @@ class MainTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def run_main(self, *argv):
-        env = {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
+        env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "ZDOTDIR")}
+        env["SHELL"] = "/bin/zsh"
         with mock.patch("pathlib.Path.home", return_value=self.home), \
                 mock.patch("shutil.which", return_value=None), \
                 mock.patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()) as out:
@@ -263,11 +341,13 @@ class MainTest(unittest.TestCase):
     def test_uninstalling_one_engine_keeps_the_shared_skill_root(self):
         self.run_main()
         self.assertTrue(self.shared_links())
+        self.assertIn("AGY_CLI_AUTO_COMPACT_OVERRIDE=400K", (self.home / ".zshrc").read_text(encoding="utf-8"))
         code, out = self.run_main("--uninstall", "--engine", "antigravity")
         self.assertEqual(code, 0)
         self.assertTrue(self.shared_links(), "Codex 仍在读 ~/.agents/skills，链接不能被撤")
         self.assertIn("仍被 Codex 读取", out)
         self.assertFalse(antigravity.plugin_dir(common.Machine(self.home)).exists())
+        self.assertNotIn("AGY_CLI_AUTO_COMPACT_OVERRIDE", (self.home / ".zshrc").read_text(encoding="utf-8"))
         self.run_main("--uninstall")
         self.assertEqual(self.shared_links(), set())
 

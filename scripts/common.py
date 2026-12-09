@@ -87,34 +87,41 @@ def text_sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-# ---------- 受管区块：<!-- tag sha=... --> 内容 <!-- /tag --> ----------
+# ---------- 受管区块：开始标记行 + 内容 + 结束标记行；标记写成宿主文件的注释 ----------
 
-def _block_re(tag: str) -> re.Pattern:
+MARKDOWN = ("<!-- ", " -->")  # <!-- tag sha=... --> 内容 <!-- /tag -->
+SHELL = ("# ", "")            # # tag  内容  # /tag
+
+
+def _block_re(tag: str, style: tuple[str, str]) -> re.Pattern:
     t = re.escape(tag)
-    return re.compile(rf"<!-- {t}(?P<attrs> [^\n]*?)? -->\n(?P<inner>.*?)\n<!-- /{t} -->", re.S)
+    o, c = (re.escape(s) for s in style)
+    return re.compile(rf"{o}{t}(?P<attrs> [^\n]*?)?{c}\n(?P<inner>.*?)\n{o}/{t}{c}", re.S)
 
 
-def read_block(text: str, tag: str) -> tuple[str, str | None] | None:
+def read_block(text: str, tag: str, style: tuple[str, str] = MARKDOWN) -> tuple[str, str | None] | None:
     """返回 (区块内容, 写入时记录的 sha)；没有该区块返回 None。"""
-    m = _block_re(tag).search(text)
+    m = _block_re(tag, style).search(text)
     if not m:
         return None
     sha = re.search(r"\bsha=([0-9a-f]+)", m.group("attrs") or "")
     return m.group("inner"), sha.group(1) if sha else None
 
 
-def upsert_block(text: str, tag: str, inner: str, sha: str | None = None, note: str = "") -> str:
+def upsert_block(text: str, tag: str, inner: str, sha: str | None = None, note: str = "",
+                 style: tuple[str, str] = MARKDOWN) -> str:
     """区块已存在就原位替换（前后的用户内容不动），否则追加到末尾。"""
+    o, c = style
     attrs = "".join(f" {a}" for a in (f"sha={sha}" if sha else "", note) if a)
-    block = f"<!-- {tag}{attrs} -->\n{inner.strip()}\n<!-- /{tag} -->"
-    if _block_re(tag).search(text):
-        return _block_re(tag).sub(lambda _: block, text, count=1)
+    block = f"{o}{tag}{attrs}{c}\n{inner.strip()}\n{o}/{tag}{c}"
+    if _block_re(tag, style).search(text):
+        return _block_re(tag, style).sub(lambda _: block, text, count=1)
     base = text.rstrip("\n")
     return (base + "\n\n" if base else "") + block + "\n"
 
 
-def remove_block(text: str, tag: str) -> str:
-    stripped = re.sub(r"\n*" + _block_re(tag).pattern, "", text, flags=re.S).strip("\n")
+def remove_block(text: str, tag: str, style: tuple[str, str] = MARKDOWN) -> str:
+    stripped = re.sub(r"\n*" + _block_re(tag, style).pattern, "", text, flags=re.S).strip("\n")
     return stripped + "\n" if stripped else ""
 
 
@@ -145,15 +152,27 @@ def repo_skills() -> dict[str, Path]:
 
 @dataclass(frozen=True)
 class Machine:
-    """本机各引擎配置的位置；测试时整体换成临时目录。"""
+    """本机环境：家目录、各引擎配置与 shell 配置的位置；测试时整体换成临时目录。"""
 
     home: Path
     codex_home_override: Path | None = None
+    shell: str = ""               # 登录 shell 的名字（$SHELL 的末段），如 zsh
+    zdotdir: Path | None = None   # zsh 配置目录（$ZDOTDIR），未设置时为家目录
 
     @classmethod
     def from_env(cls) -> "Machine":
-        codex_home = os.environ.get("CODEX_HOME")
-        return cls(Path.home(), Path(codex_home) if codex_home else None)
+        env = os.environ
+        return cls(
+            Path.home(),
+            Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else None,
+            shell=Path(env.get("SHELL", "")).name,
+            zdotdir=Path(env["ZDOTDIR"]) if env.get("ZDOTDIR") else None,
+        )
+
+    @property
+    def shell_rc(self) -> Path | None:
+        """交互式 shell 的配置文件。目前只支持 zsh（macOS 默认 shell），其他 shell 返回 None。"""
+        return (self.zdotdir or self.home) / ".zshrc" if self.shell == "zsh" else None
 
     @property
     def claude_home(self) -> Path:
