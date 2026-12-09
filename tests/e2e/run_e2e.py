@@ -3,7 +3,9 @@
 
 前提：本机已跑过 scripts/install.py；Codex 侧还要在 codex 里用 /hooks 信任过 project_memory.py。
 测试项目由 init_project.py 装好，建在 tests/e2e/.work/ 而不是 /tmp：
-Codex 沙盒默认放行 /tmp 写入，会掩盖真实的写权限问题。Codex 调用全部带 --ephemeral，不留会话记录。
+Codex 沙盒默认放行 /tmp 写入，会掩盖真实的写权限问题。
+测试不在用户的会话历史里留痕：Codex 调用全部带 --ephemeral；agy 没有对应选项，每次调用后用
+`agy conversations clean` 删除本次产生的对话，否则它们会混进 agy /resume 的列表。
 Codex 与 Antigravity 走同一套记忆场景（R 读、W 写），只有调用引擎的方式不同。
 
 用法：python3 tests/e2e/run_e2e.py --engine codex|antigravity|claude [--repeat 3] [--only R,W]
@@ -91,14 +93,17 @@ def antigravity(cwd: Path, prompt: str, scratch: Path) -> Run:
         ["agy", "-p", prompt, "--output-format", "stream-json", "--settings", json.dumps(settings), "--print-timeout", "800s"],
         cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900,
     )
+    events = []
+    for line in proc.stdout.splitlines():
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    _delete_agy_conversation(events, cwd)  # 失败的调用也可能已建了对话，先清理再判定
     if proc.returncode != 0:
         raise RuntimeError(f"agy -p 失败 cwd={cwd} code={proc.returncode} stderr={proc.stderr[-800:]}")
     commands, answer = [], ""
-    for line in proc.stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for event in events:
         step = event.get("step_update") or {}
         if step.get("step_type") == "tool" and step.get("state") != "ACTIVE":
             params = (step.get("tool_info") or {}).get("parameters", {})
@@ -109,6 +114,31 @@ def antigravity(cwd: Path, prompt: str, scratch: Path) -> Run:
         # 无头模式无法弹权限提示，被拒的工具调用会让本轮提前结束；留在证据里便于定位
         commands.append("[权限拒绝] " + proc.stderr.strip()[-300:])
     return Run(prompt, answer, commands, round(time.monotonic() - t0, 1))
+
+
+def _find_key(value, key: str):
+    """在嵌套的 dict / list 中找第一个非空的 key 值。"""
+    if isinstance(value, dict):
+        if value.get(key):
+            return value[key]
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return None
+    return next((found for child in children if (found := _find_key(child, key))), None)
+
+
+def _delete_agy_conversation(events: list, cwd: Path) -> None:
+    """删除本次 agy 调用产生的对话。清理失败不影响场景判定，但要明确报出来，便于手动清理。"""
+    conversation = _find_key(events, "conversation_id")
+    if not conversation:
+        print(f"⚠️ agy 输出中没有 conversation_id，本次对话可能留在 /resume 列表中（cwd={cwd}）", file=sys.stderr)
+        return
+    proc = subprocess.run(["agy", "conversations", "clean", "--yes", conversation],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    if proc.returncode != 0:
+        print(f"⚠️ 删除 agy 对话 {conversation} 失败：{(proc.stderr or proc.stdout).strip()[-300:]}", file=sys.stderr)
 
 
 # ---------- 测试项目 ----------
