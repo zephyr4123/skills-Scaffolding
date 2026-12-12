@@ -101,7 +101,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 项目层的内容来自 `seed/`：
 
-- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 10 条红线 + 记忆规范 + 编码标准 + 验证与审查 + 工作方式（含文档与 spec）+ Git 工作流 + 规则设计 + 汇报与沟通
+- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 10 条红线 + 记忆规范 + 编码标准 + 验证 + 工作方式（含文档与 spec）+ Git 工作流 + 规则设计 + 汇报与沟通
 - `seed/memory/` → 项目 `.memory/`：skill 库总览、前端 / iOS / 通用 skill 路由、MCP 工具
 
 ### 为什么这样分
@@ -264,7 +264,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 
 | Skill | 是干啥的 | 什么时候用 |
 |---|---|---|
-| [zephyr-ios-verify-loop](skills/ios/zephyr-ios-verify-loop/) | iOS 开发-验证闭环：先查工具链反「我本地验不了」→ 按层取证（编译 / 本地同镜像服务 / 模拟器点击驱动 AXe / 手势探针 / 接口正负边界样本 / 只读 SQL 对账）→ 双轨审查兜住自验漏网 → 按规格报证据，含 20+ 条实测踩坑（自写） | 改完 iOS 代码要自己拿到证据再交付、做全 App 逐屏 UI 审计、不想把验证甩给人时 |
+| [zephyr-ios-verify-loop](skills/ios/zephyr-ios-verify-loop/) | iOS 开发-验证闭环：先查工具链反「我本地验不了」→ 按层取证（编译 / 本地同镜像服务 / 模拟器点击驱动 AXe / 手势探针 / 接口正负边界样本 / 只读 SQL 对账）→ 用户要求时以双轨审查兜住自验漏网 → 按规格报证据，含 20+ 条实测踩坑（自写） | 改完 iOS 代码要自己拿到证据再交付、做全 App 逐屏 UI 审计、不想把验证甩给人时 |
 | [swiftui-design-principles](skills/ios/swiftui-design-principles/) | SwiftUI/WidgetKit 原生设计规范：间距网格、字体层级、语义色、原生组件（作者 arjitj2，MIT） | 写或改 SwiftUI 视图、iOS 小组件等原生 Apple UI 时 |
 
 ### writing — 写作（1 个）
