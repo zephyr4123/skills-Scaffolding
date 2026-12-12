@@ -1,6 +1,6 @@
 ---
 name: skill-routing-general
-description: 密钥治理、多仓拓扑、云运维、Multica、长任务通知、公式预览与去除 AI 写作痕迹对应的 skill
+description: 密钥治理、多仓拓扑、云运维、Multica、长任务通知、公式预览、让 Antigravity 另出方案与去除 AI 写作痕迹对应的 skill
 metadata:
   node_type: memory
   type: reference
@@ -25,6 +25,9 @@ metadata:
   - 一课一份右栏讲稿：换课时用 `scripts/katex-pane show <<'NOTE' … NOTE` 整份替换；讲到下一点或临时插问时用 `add` 追加一节
   - 文字说明写在回复中
   - 结束时运行 `stop`，讲稿与缓存一并删除
+- **让 Antigravity 对当前任务另出一份方案**（用户说"让 antigravity 也出个方案""丢给 agy 看看""看看 agy 的方案"）：`zephyr-agy-pane` ⚙️CC
+  - 例外：仅由用户触发，不主动开启；须在 Rex 终端中
+  - 传递用户原话，不夹带自己的方案、分析与倾向
 - **去除 AI 写作痕迹**（编辑 AI 生成的文稿）：`humanizer` ⚙️CC（检测并改写 30 种 AI 写作特征）
 - **为新项目安装红线与共享记忆**（用户说"安装 zephyr-scaffold-init 脚手架"）：`zephyr-scaffold-init`
 

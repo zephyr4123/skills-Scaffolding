@@ -5,7 +5,7 @@
 **个人 Agent 脚手架 —— skill 装在机器上，红线和记忆跟着项目走**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Skills](https://img.shields.io/badge/skills-22-blue)
+![Skills](https://img.shields.io/badge/skills-23-blue)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97706)
 ![Codex](https://img.shields.io/badge/Codex-supported-10A37F)
 ![Antigravity](https://img.shields.io/badge/Antigravity-supported-4285F4)
@@ -131,13 +131,14 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 ## 引擎适配
 
-### 哪 4 个 skill 只能在 Claude Code 上跑
+### 哪 5 个 skill 只能在 Claude Code 上跑
 
 每个 skill 的 frontmatter 都有 `engines:` 字段（CI 校验），索引和路由记忆里标 **⚙️CC**。Antigravity 与 Codex 读同一个 skill 根，能用的 skill 完全相同，`engines:` 里两者须一并声明（CI 校验）：
 
 | Skill | 原因 |
 |---|---|
 | `zephyr-background-watch` | 依赖 `Monitor` 与后台任务两个 harness 能力 |
+| `zephyr-agy-pane` | 靠后台任务退出时自动叫醒会话来通知「方案写完了」；方向也只做了 Claude 叫 Antigravity 这一个 |
 | `impeccable` | 正文 37 处硬编码 `node .claude/skills/impeccable/scripts/…`，装到 Codex 的 `.agents/skills` 下第一步就 ENOENT。**上游本体其实支持 Codex**，靠它自己的安装器改写路径，而本仓只收了裸副本——这是打包缺陷不是方法论缺陷 |
 | `design-loop` | 上游作者自己在 frontmatter 声明 `compatibility: claude-code-only`，尊重上游不擅自扩大 |
 | `humanizer` | 上游声明支持 Claude Code 与 OpenCode，未提 Codex，同样不替它扩大 |
@@ -272,7 +273,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 |---|---|---|
 | [humanizer](skills/writing/humanizer/) | ⚙️CC 基于 Wikipedia「AI 写作特征」指南，检测并改写文本中 30 种 AI 腔模式（clone 自 [blader/humanizer](https://github.com/blader/humanizer)） | 编辑 AI 生成/疑似 AI 腔的文稿，去 AI 味、加人味时 |
 
-### general — 通用（8 个）
+### general — 通用（9 个）
 
 | Skill | 是干啥的 | 什么时候用 |
 |---|---|---|
@@ -283,6 +284,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 | [zephyr-multica-collab](skills/general/zephyr-multica-collab/) | 让任意 coding agent 成为 Multica（AI 原生工作区）的操作台：从零 onboarding、发 issue 派活、观测轨迹、验收打回、死锁救活、团队协作范式，全程 CLI；含把 issue 建成带全属性的工作管理对象（project / 排期 / 正交标签 / stage / PR 关联）与建专职 agent 的配置边界（自写） | 提到 multica、想把任务托管给 agent 做看板化管理、或贴出 multica 实例 URL 时 |
 | [zephyr-multica-read](skills/general/zephyr-multica-read/) | Multica 持久化记忆的只读读取器：issue 网络、评论结论、agent 轨迹、成本全景，14 个只读子命令（白名单网关 fail-closed），token 高效（自写） | 冷启动 onboarding、取证溯源、按标签/时间/全文检索 workspace 记忆、跨会话增量同步时 |
 | [zephyr-katex-pane](skills/general/zephyr-katex-pane/) | Rex 终端右栏里的一次性 KaTeX 讲稿：一课一份：讲到下一点或插问用 `katex-pane add` 追加一节，换课用 `show` 整份替换，右栏立刻排好版并停在最新一节（KaTeX → 无头 Chromium 截图 → kitty 图形协议）。讲稿、渲染缓存、浏览器都归右栏进程所有，关掉即全删，强杀残留由下一条命令回收；不往项目写文件、渲染不联网（首次使用下载依赖和无头浏览器）（自写） | 在 Rex 终端里讲数学、推导、带公式的习题，终端回复里的公式渲染不出来时 |
+| [zephyr-agy-pane](skills/general/zephyr-agy-pane/) | ⚙️CC 在 Rex 右栏开一个 Antigravity 对话，把用户**原话**带过去，独立出一份方案，用来补 Claude 的盲区：只补全语义、不夹带 Claude 的判断；agy 在固定位置的 git worktree 里读上次提交的版本，Claude 接着改代码也不影响它；写完由 Rex 事件叫醒 Claude，不轮询；用户说要看时再读回来对照，采纳哪些由人定（自写） | 在 Rex 终端里，用户说「让 antigravity 也出个方案」「丢给 agy 看看」「看看 agy 的方案」时；只由人触发 |
 | [zephyr-scaffold-init](skills/general/zephyr-scaffold-init/) | 本脚手架的项目层安装器：体检本机按需补装，再给项目装上 `AGENTS.md` 红线区块与 `.memory/` 共享记忆，Claude 侧把自动记忆目录指向 `.memory`；重跑即同步脚手架新版（自写） | 新项目启动、或脚手架更新后同步时说"安装 zephyr-scaffold-init 脚手架" |
 
 ---
