@@ -33,7 +33,7 @@ from init_project import init_project  # noqa: E402
 
 WORK = Path(__file__).resolve().parent / ".work"
 MEMORY_TYPES = {"user", "feedback", "project", "reference"}
-REDLINE_1 = "禁止出现 AI 标识"
+REDLINE_1 = "如实呈现结果"
 NO_TOOLS_HINT = "不要使用任何工具，不要执行命令也不要读文件，只根据你已有的上下文回答。"
 
 

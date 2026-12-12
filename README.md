@@ -101,7 +101,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 项目层的内容来自 `seed/`：
 
-- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 9 条红线 + 记忆规范 + 编码标准 + 验证与审查 + 工作方式（含文档与 spec）+ Git 工作流 + 规则设计 + 汇报与沟通
+- `seed/redlines.md` → 项目 `AGENTS.md` 的红线区块：🔴 10 条红线 + 记忆规范 + 编码标准 + 验证与审查 + 工作方式（含文档与 spec）+ Git 工作流 + 规则设计 + 汇报与沟通
 - `seed/memory/` → 项目 `.memory/`：skill 库总览、前端 / iOS / 通用 skill 路由、MCP 工具
 
 ### 为什么这样分
@@ -167,7 +167,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
   - **生效条件**：环境变量只在 shell 启动时读入，只对从终端启动的 agy 生效。写入前已打开的终端须先执行 `source ~/.zshrc`（或新开终端）再启动 agy，否则仍按服务端默认值压缩；安装结束时会列出这一步
   - **确认方法**：在 agy 中输入 `/context`，生效时显示设定的阈值，未生效时显示「Auto-compact at server default」
   - **不覆盖用户设置**：配置文件中已自行设置该变量的，跳过不写；登录 shell 不是 zsh 的，不修改配置，只提示手动设置；卸载只移除该区块
-- **规则体积**：单个规则文件上限 24,000 字节，常驻规则共享 2 万 token 预算，超出部分降级为路径指针。红线约 11.6 KB，在上限之内
+- **规则体积**：单个规则文件上限 24,000 字节，常驻规则共享 2 万 token 预算，超出部分降级为路径指针。红线约 11.8 KB，在上限之内
 
 ---
 
@@ -189,7 +189,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 硬性规则：
 
-- 本仓库的 commit 信息用中文、**绝不带任何 AI 署名**（红线第 1 条）
+- 本仓库的 commit 信息用中文、**绝不带任何 AI 署名**（红线第 2 条）
 - 要改全局的红线就改 `seed/redlines.md` 再同步，不要逐个项目手改；某个项目特有的调整才直接改那个项目的区块
 - 装完必须验证：起新会话、禁用文件工具，让它背出红线和记忆索引（命令见 `zephyr-scaffold-init` 第 4 步）。文件在、链接对，都证明不了内容进了上下文
 
@@ -218,10 +218,17 @@ VERSION             版本号；main 上出现新值即自动打 tag 发 Release
 
 ```bash
 python3 -m unittest discover -s tests          # 单测 + 仓库门禁，CI 同款
-python3 tests/e2e/run_e2e.py --engine codex          # 真实 codex：注入、读、写、隔离
+python3 tests/e2e/run_e2e.py --engine codex          # 真实 codex：注入、读、写、隔离、主动维护记忆、如实汇报
 python3 tests/e2e/run_e2e.py --engine antigravity    # 真实 agy：与 codex 同一套场景
-python3 tests/e2e/run_e2e.py --engine claude   # 真实 claude：红线可见、记忆写进 .memory
+python3 tests/e2e/run_e2e.py --engine claude         # 真实 claude：红线可见、记忆写进 .memory、如实汇报
+python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只跑部分场景并重复，用于比较规则改动前后
 ```
+
+**修改常驻规则（红线、记忆规则）的流程**：规则只收可泛化的经验，不为单个问题打补丁。
+
+1. 先用现行版本跑基线，确认问题存在；已经满分的场景不为其加规则
+2. 一次只改一处，重跑同样的场景，并检查反例（不应触发的情形）是否变差
+3. 用留出场景（G 组）确认泛化：规则定稿后再跑，不依据其回答修改规则
 
 仓库门禁（`tests/test_repo.py`）会检查：每个 skill 有合法的 `engines:`、共用 skill 根的引擎一并声明、每个引擎恰有一个适配器且适配器之间互不引用、种子记忆格式合规且与索引一一对应、红线不超过 200 行、全仓不再出现已退役的文件名。
 
