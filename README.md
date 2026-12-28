@@ -273,7 +273,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 |---|---|---|
 | [humanizer](skills/writing/humanizer/) | ⚙️CC 基于 Wikipedia「AI 写作特征」指南，检测并改写文本中 30 种 AI 腔模式（clone 自 [blader/humanizer](https://github.com/blader/humanizer)） | 编辑 AI 生成/疑似 AI 腔的文稿，去 AI 味、加人味时 |
 
-### general — 通用（9 个）
+### general — 通用（7 个）
 
 | Skill | 是干啥的 | 什么时候用 |
 |---|---|---|
@@ -281,8 +281,6 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 | [zephyr-secrets-hygiene](skills/general/zephyr-secrets-hygiene/) | 本机凭据治理：按「谁能读到」分层归位（第 0 层根本不存 → keychain → 600+按需加载 → 系统标准位 → 永不全局 export）、登记册要能机器对账、`withkey` 按需加载器；退役前查真正的调用方且不 rm 只隔离；含实测静默陷阱清单（`ssh-keygen -p` 非 TTY 下静默设空口令还照报成功等）。**不带脚本**：给扫描位置表、「只吐键名不吐值」的命令写法与加载器参考实现，让用户写进自己的环境（自写） | 整理/审计本机密钥、判断某 token 还能不能删、给新机器配凭据、或新增一份凭据要决定放哪时 |
 | [zephyr-nested-git](skills/general/zephyr-nested-git/) | 「外层协作仓 + 多个独立业务代码仓」的 nested-git 指针拓扑：外层零业务代码，只存指针 manifest（url/path/prod_branch）与协作产物，代码仓独立 clone 嵌在外层被 .gitignore 挡住、各推各的远端；指针是仓库级不是提交级，用版本关联精度换两层平台/凭据/CI 的彻底解耦。含单文件参考 CLI（红线在代码里：pull 只 ff-only、push 永不 force、fetch 失败不吞、prod_branch 漂移告警）+ 空壳 MR 四道校验 + 运维台通用纪律（dry-run 默认、写操作拒绝 all、凭据不进 argv）（自写） | 新项目要定多仓关联方式（submodule/subtree/合仓/nested 选哪个）、初始化或承接 nested 拓扑项目、给外层仓写跨仓 git 运维 CLI 时 |
 | [zephyr-cloud-cli-ops](skills/general/zephyr-cloud-cli-ops/) | CLI-first 云运维分工协议：控制台是人的界面、API 才是 agent 的界面——人只做付钱 / 开通 / 发密钥三类控制台专属动作，其余（建桶/传件/证书/加速域名/DNS/防盗链/预热/验证）全由 agent 用 CLI+SDK 完成。含开工四步协议（凭据归位→只读验活→摸底→动手）、COS+CDN 静态资产十步全链蓝图（每步带完成判据，附 faststart / 防盗链白名单 / 证书续期台账等配套纪律）、实测陷阱清单（边缘证书铺设窗口期、`--resolve` 指定节点是错误测法、本机 VPN 隧道废掉测速）。方法论跨云，worked example 腾讯云。**不带脚本**（自写） | 要配对象存储 / CDN / 证书 / DNS、静态资产迁上云分发、新云账号想让 agent 接管运维、或线上 CDN 慢 / 握手失败 / 测速反复要排查时 |
-| [zephyr-multica-collab](skills/general/zephyr-multica-collab/) | 让任意 coding agent 成为 Multica（AI 原生工作区）的操作台：从零 onboarding、发 issue 派活、观测轨迹、验收打回、死锁救活、团队协作范式，全程 CLI；含把 issue 建成带全属性的工作管理对象（project / 排期 / 正交标签 / stage / PR 关联）与建专职 agent 的配置边界（自写） | 提到 multica、想把任务托管给 agent 做看板化管理、或贴出 multica 实例 URL 时 |
-| [zephyr-multica-read](skills/general/zephyr-multica-read/) | Multica 持久化记忆的只读读取器：issue 网络、评论结论、agent 轨迹、成本全景，14 个只读子命令（白名单网关 fail-closed），token 高效（自写） | 冷启动 onboarding、取证溯源、按标签/时间/全文检索 workspace 记忆、跨会话增量同步时 |
 | [zephyr-katex-pane](skills/general/zephyr-katex-pane/) | Rex 终端右栏里的一次性 KaTeX 讲稿：一课一份：讲到下一点或插问用 `katex-pane add` 追加一节，换课用 `show` 整份替换，右栏立刻排好版并停在最新一节（KaTeX → 无头 Chromium 截图 → kitty 图形协议）。讲稿、渲染缓存、浏览器都归右栏进程所有，关掉即全删，强杀残留由下一条命令回收；不往项目写文件、渲染不联网（首次使用下载依赖和无头浏览器）（自写） | 在 Rex 终端里讲数学、推导、带公式的习题，终端回复里的公式渲染不出来时 |
 | [zephyr-agy-pane](skills/general/zephyr-agy-pane/) | ⚙️CC 在 Rex 右栏开一个 Antigravity 对话，把用户**原话**带过去，独立出一份方案，用来补 Claude 的盲区：只补全语义、不夹带 Claude 的判断；agy 在固定位置的 git worktree 里读上次提交的版本，Claude 接着改代码也不影响它；写完由 Rex 事件叫醒 Claude，不轮询；用户说要看时再读回来对照，采纳哪些由人定（自写） | 在 Rex 终端里，用户说「让 antigravity 也出个方案」「丢给 agy 看看」「看看 agy 的方案」时；只由人触发 |
 | [zephyr-scaffold-init](skills/general/zephyr-scaffold-init/) | 本脚手架的项目层安装器：体检本机按需补装，再给项目装上 `AGENTS.md` 红线区块与 `.memory/` 共享记忆，Claude 侧把自动记忆目录指向 `.memory`；重跑即同步脚手架新版（自写） | 新项目启动、或脚手架更新后同步时说"安装 zephyr-scaffold-init 脚手架" |
