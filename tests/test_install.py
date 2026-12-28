@@ -189,6 +189,8 @@ class AntigravityPluginTest(MachineCase):
         self.assertEqual(json.loads((root / "plugin.json").read_text(encoding="utf-8"))["name"], "skills-scaffolding")
         self.assertEqual((root / "rules" / "AGENTS.md").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "memory-rules.md").read_text(encoding="utf-8"))
+        self.assertEqual((root / "rules" / "reporting.md").read_text(encoding="utf-8"),
+                         (antigravity.SOURCE_DIR / "reporting.md").read_text(encoding="utf-8"))
         self.assertEqual((root / "project_memory.py").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "project_memory.py").read_text(encoding="utf-8"))
         # hook 以插件目录为工作目录，用相对路径调用插件内的脚本，并显式声明 Antigravity 协议
