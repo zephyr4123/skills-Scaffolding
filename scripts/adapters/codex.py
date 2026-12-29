@@ -4,6 +4,7 @@ Codex 只自动加载 AGENTS.md 且不支持 include，项目记忆索引经 Ses
 hook 脚本与读写规则取自 engines/project-memory/，表达风格规则取自跨引擎共享的 engines/rules/。
 """
 
+import copy
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shlex
 import shutil
 import subprocess
 import time
+import tomllib
 from pathlib import Path
 
 from adapters.plugin_cli import PluginCli, install_plugins
@@ -28,9 +30,20 @@ REPORTING_RULES_TAG = "skills-scaffolding:codex-reporting-rules"
 REPORTING_RULES_NOTE = "由 skills-scaffolding/scripts/install.py 写入：改源文件 engines/rules/reporting.md 后重装，不要直接改这里"
 # 早期研究版（codex-memory-research）用的区块标记，装新版时顺手清掉
 _LEGACY_RULES_RE = re.compile(r"\n*<!-- codex-memory:begin.*?<!-- codex-memory:end -->\n?", re.S)
-CONTEXT_WINDOW = "1000000"        # 写满 100 万，实际生效多少由 Codex 按模型上限自己截
-PROJECT_DOC_MAX_BYTES = "65536"   # Codex 默认 32 KiB 会把较长项目 AGENTS.md 截断在 UTF-8 字符中间；用户已自定时不覆盖
+_OWNED_HOOK_MARKER = "SessionStart hook：把当前项目的 .memory/MEMORY.md 索引注入会话上下文"
+_PYTHON_BIN_RE = re.compile(r"^python(3(\.\d+)?)?$")
+_PYTHON_FLAGS = {"-I", "-B", "-E", "-s", "-S", "-u", "-O", "-OO"}
+
+CONTEXT_WINDOW = 1000000          # 写满 100 万，实际生效多少由 Codex 按模型上限自己截
+AUTO_COMPACT_LIMIT = 400000       # 与 Claude Code、Antigravity 的 400K 自动压缩阈值对齐
+PROJECT_DOC_MAX_BYTES = 65536     # Codex 默认 32 KiB 会截断较长项目 AGENTS.md；用户已自定时不覆盖
 HOOK_QUERY_TIMEOUT = 10
+
+
+def _write_user_file(path: Path, text: str) -> bool:
+    """写入用户配置文件；若是符号链接（如指向 dotfiles 仓库），写入其指向文件而不破坏链接。"""
+    target = path.resolve() if path.is_symlink() else path
+    return write_if_changed(target, text)
 
 
 def _parse_codex_plugin(output: str, plugin_id: str) -> str:
@@ -76,74 +89,150 @@ def uninstall(m: Machine) -> list[Result]:
     results: list[Result] = []
     path, data, changed, shifted = _hooks_json_with(m, None)
     if changed:
-        write_if_changed(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        _write_user_file(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         results.append((FIX, "hooks.json 移除项目记忆 hook"))
         if shifted:
             results.append((ACTION, "hooks.json 中后续 SessionStart hook 位置前移，请在 codex 中输入 /hooks 重新确认其余 hook 的信任状态"))
     script = m.codex_home / "hooks" / HOOK_FILENAME
-    if script.exists():
-        script.unlink()
-        results.append((FIX, f"删除 {script}"))
-        try:
-            script.parent.rmdir()  # 只在空目录时成功，不碰用户自己放的 hook
-        except OSError:
-            pass
+    if script.exists() or script.is_symlink():
+        src = (MEMORY_DIR / HOOK_FILENAME).read_text(encoding="utf-8")
+        content = script.read_text(encoding="utf-8", errors="ignore") if (script.is_file() and not script.is_symlink()) else ""
+        if not script.is_symlink() and (content == src or _OWNED_HOOK_MARKER in content):
+            script.unlink()
+            results.append((FIX, f"删除 {script}"))
+            try:
+                script.parent.rmdir()  # 只在空目录时成功，不碰用户自己放的 hook
+            except OSError:
+                pass
+        else:
+            results.append((SKIP, f"{script} 不属于本脚手架，保留不删"))
     agents = m.codex_home / "AGENTS.md"
     if agents.exists():
-        text = agents.read_text(encoding="utf-8")
+        original = agents.read_text(encoding="utf-8")
+        text = original
         for tag, label in ((MEMORY_RULES_TAG, "记忆读写规则"), (REPORTING_RULES_TAG, "表达风格规则")):
             if read_block(text, tag):
                 text = remove_block(text, tag)
                 results.append((FIX, f"全局 AGENTS.md 移除{label}"))
-        write_if_changed(agents, text)
+        if text != original:
+            _write_user_file(agents, text)
     return results
 
 
-# ---------- config.toml ----------
+# ---------- config.toml：解析确认 → 结构感知编辑 → 写前语义复核 ----------
 
 def config(m: Machine, apply: bool) -> list[Result]:
     path = m.codex_home / "config.toml"
     text = path.read_text(encoding="utf-8") if path.exists() else ""
+    try:
+        before = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        return [(FAIL, f"config.toml 语法有误，未修改：{e}")]
+
+    expected = copy.deepcopy(before)
     new = text
     changes: list[str] = []
 
-    updated = _set_top_level_key(new, "model_context_window", CONTEXT_WINDOW)
-    if updated != new:
-        new = updated
+    if before.get("model_context_window") != CONTEXT_WINDOW:
+        new = _set_top_level_key(new, "model_context_window", str(CONTEXT_WINDOW))
+        expected["model_context_window"] = CONTEXT_WINDOW
         changes.append(f"model_context_window = {CONTEXT_WINDOW}")
 
-    if not _has_top_level_key(new, "project_doc_max_bytes"):
-        new = _set_top_level_key(new, "project_doc_max_bytes", PROJECT_DOC_MAX_BYTES)
+    if before.get("model_auto_compact_token_limit") != AUTO_COMPACT_LIMIT:
+        new = _set_top_level_key(new, "model_auto_compact_token_limit", str(AUTO_COMPACT_LIMIT))
+        expected["model_auto_compact_token_limit"] = AUTO_COMPACT_LIMIT
+        changes.append(f"model_auto_compact_token_limit = {AUTO_COMPACT_LIMIT}")
+
+    if "project_doc_max_bytes" not in before:
+        new = _set_top_level_key(new, "project_doc_max_bytes", str(PROJECT_DOC_MAX_BYTES))
+        expected["project_doc_max_bytes"] = PROJECT_DOC_MAX_BYTES
         changes.append(f"project_doc_max_bytes = {PROJECT_DOC_MAX_BYTES}")
 
-    updated = _set_table_key(new, "features", "memories", "false")
-    if updated != new:
-        new = updated
+    features = before.get("features")
+    if not (isinstance(features, dict) and features.get("memories") is False):
+        if features is not None and not isinstance(features, dict):
+            return [(FAIL, "config.toml 中 features 不是表结构，无法自动设置 memories = false")]
+        new = _set_table_key(new, "features", "memories", "false")
+        expected.setdefault("features", {})["memories"] = False
         changes.append("[features] memories = false")
 
     if not changes:
-        return [(OK, "config.toml：上下文窗口 100 万、项目文档上限已配置、原生 memories 已关闭")]
+        return [(OK, "config.toml：上下文窗口 100 万、自动压缩 400K、项目文档上限已配置、原生 memories 已关闭")]
+
+    # 写入前用标准库复解析并比对全量语义：杜绝重复键、语法损坏或把配置插进多行字符串
+    try:
+        after = tomllib.loads(new)
+    except tomllib.TOMLDecodeError:
+        after = None
+    if after != expected:
+        return [(FAIL, f"config.toml 使用了内联表或点分键等结构，无法安全自动修改，请手动设置：{'、'.join(changes)}")]
+
     if apply:
-        write_if_changed(path, new)
+        _write_user_file(path, new)
     return [(FIX, "config.toml：" + "、".join(changes))]
 
 
-def _has_top_level_key(text: str, key: str) -> bool:
-    lines = text.splitlines(keepends=True)
-    first_table = next((i for i, l in enumerate(lines) if re.match(r"\s*\[", l)), len(lines))
-    return any(re.match(rf"\s*{re.escape(key)}\s*=", lines[i]) for i in range(first_table))
+def _toml_scan_lines(lines: list[str]) -> list[tuple[bool, bool]]:
+    """逐行扫描 TOML，返回每行的 (行首是否处于多行字符串内, 是否为表头行)。"""
+    result: list[tuple[bool, bool]] = []
+    delim: str | None = None
+    for line in lines:
+        started_in_ml = delim is not None
+        is_header = not started_in_ml and line.lstrip(" \t").startswith("[")
+        i, n = 0, len(line)
+        while i < n:
+            if delim is not None:
+                if delim == '"""' and line[i] == "\\":
+                    i += 2
+                    continue
+                if line.startswith(delim, i) and not (i + 3 < n and line[i + 3] == delim[0]):
+                    i += 3
+                    delim = None
+                    continue
+                i += 1
+                continue
+            ch = line[i]
+            if ch == "#":
+                break
+            if line.startswith('"""', i):
+                delim = '"""'
+                i += 3
+            elif line.startswith("'''", i):
+                delim = "'''"
+                i += 3
+            elif ch == '"':
+                i += 1
+                while i < n and line[i] != '"':
+                    i += 2 if line[i] == "\\" else 1
+                i += 1
+            elif ch == "'":
+                i += 1
+                while i < n and line[i] != "'":
+                    i += 1
+                i += 1
+            else:
+                i += 1
+        result.append((started_in_ml, is_header))
+    return result
+
+
+def _key_re(key: str) -> re.Pattern:
+    k = re.escape(key)
+    return re.compile(rf"""^\s*(?:{k}|"{k}"|'{k}')\s*=""")
 
 
 def _set_top_level_key(text: str, key: str, value: str) -> str:
     lines = text.splitlines(keepends=True)
-    first_table = next((i for i, l in enumerate(lines) if re.match(r"\s*\[", l)), len(lines))
+    scanned = _toml_scan_lines(lines)
+    first_table = next((i for i, (_, is_hdr) in enumerate(scanned) if is_hdr), len(lines))
+    pat = _key_re(key)
     for i in range(first_table):
-        if re.match(rf"\s*{re.escape(key)}\s*=", lines[i]):
+        if not scanned[i][0] and pat.match(lines[i]):
             lines[i] = f"{key} = {value}\n"
             return "".join(lines)
     # 顶层键必须写在第一个表头之前，否则会被 TOML 归进那张表
     at = first_table
-    while at > 0 and not lines[at - 1].strip():
+    while at > 0 and not scanned[at - 1][0] and not lines[at - 1].strip():
         at -= 1
     if at > 0 and not lines[at - 1].endswith("\n"):
         lines[at - 1] += "\n"
@@ -153,16 +242,24 @@ def _set_top_level_key(text: str, key: str, value: str) -> str:
 
 def _set_table_key(text: str, table: str, key: str, value: str) -> str:
     lines = text.splitlines(keepends=True)
-    header = re.compile(rf"\s*\[{re.escape(table)}\]\s*(#.*)?$")
-    start = next((i for i, l in enumerate(lines) if header.match(l.rstrip("\n"))), None)
+    scanned = _toml_scan_lines(lines)
+    t = re.escape(table)
+    header = re.compile(rf"""^\s*\[\s*(?:{t}|"{t}"|'{t}')\s*\]\s*(#.*)?$""")
+    start = next(
+        (i for i, (in_ml, is_hdr) in enumerate(scanned) if is_hdr and not in_ml and header.match(lines[i].rstrip("\n"))),
+        None,
+    )
     if start is None:
         base = text.rstrip("\n")
         return (base + "\n\n" if base else "") + f"[{table}]\n{key} = {value}\n"
-    end = next((i for i in range(start + 1, len(lines)) if re.match(r"\s*\[", lines[i])), len(lines))
+    end = next((i for i in range(start + 1, len(lines)) if scanned[i][1]), len(lines))
+    pat = _key_re(key)
     for i in range(start + 1, end):
-        if re.match(rf"\s*{re.escape(key)}\s*=", lines[i]):
+        if not scanned[i][0] and pat.match(lines[i]):
             lines[i] = f"{key} = {value}\n"
             return "".join(lines)
+    if not lines[start].endswith("\n"):
+        lines[start] += "\n"
     lines.insert(start + 1, f"{key} = {value}\n")
     return "".join(lines)
 
@@ -185,7 +282,10 @@ def _hook_entry(script: Path) -> dict:
 
 
 def _is_our_handler(handler: dict, script: Path) -> bool:
-    """按解析后的脚本路径精确识别本脚手架的 hook，避免误伤同名子串（如 another_project_memory.py）。"""
+    """按受管命令结构精确识别本脚手架的 hook：command 类型、python 调用目标脚本且带 --engine codex。"""
+    kind = handler.get("type") if "type" in handler else handler.get("handlerType")
+    if kind != "command":
+        return False
     command = handler.get("command")
     if not isinstance(command, str):
         return False
@@ -193,23 +293,30 @@ def _is_our_handler(handler: dict, script: Path) -> bool:
         tokens = shlex.split(command)
     except ValueError:
         return False
-    target = script.resolve()
-    for tok in tokens:
-        if tok.startswith("-"):
-            continue
-        try:
-            if Path(tok).expanduser().resolve() == target:
-                return True
-        except OSError:
-            continue
-    return False
+    if not tokens or not _PYTHON_BIN_RE.match(Path(tokens[0]).name):
+        return False
+    i = 1
+    while i < len(tokens) and tokens[i] in _PYTHON_FLAGS:
+        i += 1
+    if i >= len(tokens):
+        return False
+    try:
+        if Path(tokens[i]).expanduser().resolve() != script.resolve():
+            return False
+    except (OSError, RuntimeError):
+        return False
+    rest = tokens[i + 1:]
+    return any(
+        (tok == "--engine" and idx + 1 < len(rest) and rest[idx + 1] == "codex") or tok == "--engine=codex"
+        for idx, tok in enumerate(rest)
+    )
 
 
 def _hooks_json_with(m: Machine, entry: dict | None) -> tuple[Path, dict, bool, bool]:
     """返回 (hooks.json 路径, 更新后的数据, 是否有改动, 卸载时是否导致后续用户组下标前移)。
 
     Codex 按 SessionStart 数组下标记录信任哈希：
-    - 更新时必须原位替换，绝不把已存在的受管组挪到末尾，避免打乱用户后续新增的 hook 信任；
+    - 更新时原位替换，不把已存在的受管组挪到末尾，避免打乱用户后续新增的 hook 信任；
     - 首次安装时追加到末尾，不移动已有用户组。
     """
     path = m.codex_home / "hooks.json"
@@ -242,7 +349,6 @@ def _hooks_json_with(m: Machine, entry: dict | None) -> tuple[Path, dict, bool, 
                 removed_any = True
             continue
         if others:
-            # 同一组混有用户自己的 handler：保留用户组原位，我们的条目在循环后追加到末尾
             new_groups.append({**group, "hooks": others})
         elif not replaced:
             new_groups.append(entry)
@@ -270,48 +376,74 @@ def _list_codex_hooks(m: Machine) -> list[dict]:
         env=env,
     )
     try:
-        payload = "".join(json.dumps(msg) + "\n" for msg in (
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-             "params": {"clientInfo": {"name": "skills-scaffolding", "version": "1.0"}}},
+        assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        init_req = json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"clientInfo": {"name": "skills-scaffolding", "version": "1.0"}},
+        }) + "\n"
+        list_reqs = "".join(json.dumps(msg) + "\n" for msg in (
             {"jsonrpc": "2.0", "method": "initialized", "params": {}},
             {"jsonrpc": "2.0", "id": 2, "method": "hooks/list", "params": {}},
-        )).encode("utf-8")
-        assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(payload)
+        ))
+        proc.stdin.write(init_req.encode("utf-8"))
         proc.stdin.flush()
 
         deadline = time.monotonic() + HOOK_QUERY_TIMEOUT
-        buf = bytearray()
-        fd = proc.stdout.fileno()
+        out_buf = bytearray()
+        err_tail = bytearray()
+        sent_list = False
+        out_fd = proc.stdout.fileno()
+        err_fd = proc.stderr.fileno()
+
+        # 同时排空 stdout 与 stderr，防止开启详细日志（如 RUST_LOG=trace）时 stderr 管道写满导致死锁
         with selectors.DefaultSelector() as sel:
-            sel.register(fd, selectors.EVENT_READ)
-            while True:
+            sel.register(out_fd, selectors.EVENT_READ, "out")
+            sel.register(err_fd, selectors.EVENT_READ, "err")
+            while sel.get_map():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise RuntimeError(f"codex app-server hooks/list 超时（>{HOOK_QUERY_TIMEOUT}s）")
-                if not sel.select(remaining):
+                for key, _ in sel.select(remaining):
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        sel.unregister(key.fd)
+                        if key.data == "out":
+                            break
+                        continue
+                    if key.data == "err":
+                        err_tail.extend(chunk)
+                        if len(err_tail) > 4096:
+                            del err_tail[:-4096]
+                        continue
+                    out_buf.extend(chunk)
+                    while b"\n" in out_buf:
+                        raw_line, _, rest = out_buf.partition(b"\n")
+                        out_buf = bytearray(rest)
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if not line:
+                            continue
+                        msg = json.loads(line)
+                        if msg.get("id") == 1 and not sent_list:
+                            if "error" in msg:
+                                err = msg["error"]
+                                raise RuntimeError(err.get("message", str(err)) if isinstance(err, dict) else str(err))
+                            sent_list = True
+                            proc.stdin.write(list_reqs.encode("utf-8"))
+                            proc.stdin.flush()
+                            continue
+                        if msg.get("id") != 2:
+                            continue
+                        if "error" in msg:
+                            err = msg["error"]
+                            raise RuntimeError(err.get("message", str(err)) if isinstance(err, dict) else str(err))
+                        data = msg.get("result", {}).get("data")
+                        if not isinstance(data, list):
+                            raise RuntimeError("hooks/list 返回格式缺少 data 列表")
+                        return [h for entry in data if isinstance(entry, dict) for h in entry.get("hooks", [])]
+                else:
                     continue
-                chunk = os.read(fd, 65536)
-                if not chunk:
-                    break
-                buf.extend(chunk)
-                while b"\n" in buf:
-                    raw_line, _, rest = buf.partition(b"\n")
-                    buf = bytearray(rest)
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line:
-                        continue
-                    msg = json.loads(line)
-                    if msg.get("id") != 2:
-                        continue
-                    if "error" in msg:
-                        err = msg["error"]
-                        raise RuntimeError(err.get("message", str(err)) if isinstance(err, dict) else str(err))
-                    data = msg.get("result", {}).get("data")
-                    if not isinstance(data, list):
-                        raise RuntimeError("hooks/list 返回格式缺少 data 列表")
-                    return [h for entry in data if isinstance(entry, dict) for h in entry.get("hooks", [])]
-        stderr = proc.stderr.read().decode("utf-8", errors="replace").strip() if proc.stderr else ""
+                break
+        stderr = err_tail.decode("utf-8", errors="replace").strip()
         raise RuntimeError(stderr.splitlines()[-1][:200] if stderr else "codex app-server 提前退出，未返回 hooks/list")
     except (OSError, json.JSONDecodeError) as e:
         raise RuntimeError(str(e)) from e
@@ -368,7 +500,7 @@ def memory(m: Machine, apply: bool) -> list[Result]:
     if hooks_changed:
         results.append((FIX, "hooks.json 写入项目记忆 SessionStart hook"))
         if apply:
-            write_if_changed(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            _write_user_file(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
             # hook 定义一变，Codex 的信任记录随之失效；用户重新信任之前 hook 静默不执行
             results.append((ACTION, "打开 codex 输入 /hooks，审核并信任 project_memory.py，记忆注入才会生效"))
 
@@ -384,7 +516,7 @@ def memory(m: Machine, apply: bool) -> list[Result]:
     if new != text:
         results.append((FIX, "全局 AGENTS.md 写入 Codex 记忆读写规则"))
         if apply:
-            write_if_changed(agents, new)
+            _write_user_file(agents, new)
 
     if not hooks_changed:
         trust = _verify_hook_trust(m, script)
@@ -406,7 +538,7 @@ def reporting(m: Machine, apply: bool) -> list[Result]:
     if new == text:
         return [(OK, "全局 AGENTS.md 表达风格规则已就位")]
     if apply:
-        write_if_changed(agents, new)
+        _write_user_file(agents, new)
     return [(FIX, "全局 AGENTS.md 写入表达风格规则")]
 
 

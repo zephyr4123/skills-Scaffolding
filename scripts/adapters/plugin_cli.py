@@ -120,13 +120,19 @@ def install_plugins(cli: PluginCli, apply: bool) -> list[Result]:
                 # 来源写 - 表示引擎内建的市场；Claude 的内建市场只在交互式界面首次启动时才落地
                 results.append((FAIL, f"内建市场 {market} 还没落地：先在终端起一次交互式 {cli.command} 再重跑"))
                 continue
-            _, err = _run([cli.command, "plugin", "marketplace", "add", source], INSTALL_TIMEOUT)
+            proc, err = _run([cli.command, "plugin", "marketplace", "add", source], INSTALL_TIMEOUT)
             if err:
                 results.append((FAIL, f"添加市场 {market} 失败：{err}"))
                 continue
-        _, err = _run([cli.command, "plugin", cli.install_verb, plugin_id], INSTALL_TIMEOUT)
+            if proc.returncode != 0:
+                results.append((FAIL, f"添加市场 {market} 失败：{_last_line(proc)}"))
+                continue
+        proc, err = _run([cli.command, "plugin", cli.install_verb, plugin_id], INSTALL_TIMEOUT)
         if err:
             results.append((FAIL, f"插件 {plugin_id} 安装失败：{err}"))
+            continue
+        if proc.returncode != 0:
+            results.append((FAIL, f"插件 {plugin_id} 安装失败：{_last_line(proc)}"))
             continue
         # 不信退出码：claude plugin marketplace add 失败时也返回 0，装完重新查一遍才算数
         after, err = _query_plugin(cli, plugin_id, market)

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import tomllib
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -101,39 +103,74 @@ class CodexConfigTest(MachineCase):
     def config(self):
         return (self.m.codex_home / "config.toml").read_text(encoding="utf-8")
 
-    def test_sets_context_window_doc_limit_and_disables_memories_keeping_the_rest(self):
-        self.m.codex_home.mkdir()
-        (self.m.codex_home / "config.toml").write_text(USER_TOML, encoding="utf-8")
-        codex.config(self.m, apply=True)
-        text = self.config()
-        self.assertIn("model_context_window = 1000000\n", text)
-        self.assertIn("project_doc_max_bytes = 65536\n", text)
-        self.assertNotIn("272000", text)
-        self.assertIn("memories = false\n", text)
-        self.assertIn("js_repl = false", text)
-        self.assertIn('[mcp_servers.node_repl]\ncommand = "node"', text)
-        # 顶层键必须仍在第一个表头之前，否则 TOML 会把它归进 [features]
-        self.assertLess(text.index("model_context_window"), text.index("[features]"))
-        self.assertLess(text.index("project_doc_max_bytes"), text.index("[features]"))
-
-    def test_preserves_user_custom_project_doc_max_bytes(self):
+    def test_sets_context_window_auto_compact_doc_limit_and_disables_memories_keeping_the_rest(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "config.toml").write_text(
-            "project_doc_max_bytes = 131072\n" + USER_TOML, encoding="utf-8"
+            "model_auto_compact_token_limit = 900000\n" + USER_TOML, encoding="utf-8"
         )
         codex.config(self.m, apply=True)
         text = self.config()
-        self.assertIn("project_doc_max_bytes = 131072\n", text)
-        self.assertNotIn("65536", text)
+        parsed = tomllib.loads(text)
+        self.assertEqual(parsed["model_context_window"], 1000000)
+        self.assertEqual(parsed["model_auto_compact_token_limit"], 400000)
+        self.assertEqual(parsed["project_doc_max_bytes"], 65536)
+        self.assertIs(parsed["features"]["memories"], False)
+        self.assertIs(parsed["features"]["js_repl"], False)
+        self.assertEqual(parsed["mcp_servers"]["node_repl"]["command"], "node")
+        self.assertNotIn("272000", text)
+        self.assertNotIn("900000", text)
+
+    def test_preserves_user_custom_project_doc_max_bytes_including_quoted_key(self):
+        self.m.codex_home.mkdir()
+        (self.m.codex_home / "config.toml").write_text(
+            '"project_doc_max_bytes" = 131072\n' + USER_TOML, encoding="utf-8"
+        )
+        res = codex.config(self.m, apply=True)
+        self.assertEqual([level for level, _ in res], [common.FIX])
+        parsed = tomllib.loads(self.config())
+        self.assertEqual(parsed["project_doc_max_bytes"], 131072)
+        self.assertEqual(parsed["model_auto_compact_token_limit"], 400000)
+
+    def test_handles_multiline_strings_eof_table_dotted_and_inline_features(self):
+        self.m.codex_home.mkdir()
+        cfg = self.m.codex_home / "config.toml"
+
+        # 多行字符串含 [Sample] 且文件末尾 [features] 无换行：不能写进字符串，也不能拼成语法错
+        cfg.write_text('developer_instructions = """\n[Sample]\nOriginal\n"""\n\n[features]', encoding="utf-8")
+        res = codex.config(self.m, apply=True)
+        self.assertEqual([level for level, _ in res], [common.FIX])
+        parsed = tomllib.loads(self.config())
+        self.assertEqual(parsed["developer_instructions"], "[Sample]\nOriginal\n")
+        self.assertEqual(parsed["model_auto_compact_token_limit"], 400000)
+        self.assertIs(parsed["features"]["memories"], False)
+
+        # 点分键与内联表已关闭 memories 时，不重复写 [features]
+        for snippet in ("features.memories = false\n", "features = { memories = false }\n"):
+            cfg.write_text(
+                "model_context_window = 1000000\nmodel_auto_compact_token_limit = 400000\n"
+                "project_doc_max_bytes = 65536\n" + snippet,
+                encoding="utf-8",
+            )
+            res = codex.config(self.m, apply=True)
+            self.assertEqual([level for level, _ in res], [common.OK], snippet)
+
+        # 无法安全自动修改的内联表：拒绝写入并保留原文件
+        uneditable = "features = { memories = true }\n"
+        cfg.write_text(uneditable, encoding="utf-8")
+        res = codex.config(self.m, apply=True)
+        self.assertEqual([level for level, _ in res], [common.FAIL])
+        self.assertEqual(self.config(), uneditable)
 
     def test_missing_keys_and_tables_are_added(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "config.toml").write_text('model = "x"\n\n[tui]\ntheme = "dark"\n', encoding="utf-8")
         codex.config(self.m, apply=True)
-        text = self.config()
-        self.assertLess(text.index("model_context_window = 1000000"), text.index("[tui]"))
-        self.assertLess(text.index("project_doc_max_bytes = 65536"), text.index("[tui]"))
-        self.assertIn("[features]\nmemories = false\n", text)
+        parsed = tomllib.loads(self.config())
+        self.assertEqual(parsed["model_context_window"], 1000000)
+        self.assertEqual(parsed["model_auto_compact_token_limit"], 400000)
+        self.assertEqual(parsed["project_doc_max_bytes"], 65536)
+        self.assertIs(parsed["features"]["memories"], False)
+        self.assertEqual(parsed["tui"]["theme"], "dark")
 
     def test_second_run_is_noop(self):
         codex.config(self.m, apply=True)
@@ -145,6 +182,7 @@ class CodexMemoryTest(MachineCase):
         script = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
         return [{
             "eventName": "sessionStart",
+            "handlerType": "command",
             "sourcePath": str((self.m.codex_home / "hooks.json").resolve()),
             "command": codex._hook_entry(script)["hooks"][0]["command"],
             "enabled": enabled,
@@ -214,6 +252,68 @@ class CodexMemoryTest(MachineCase):
         self.assertEqual(groups[0], USER_HOOKS["hooks"]["SessionStart"][0])
         self.assertEqual(groups[1]["hooks"][0]["timeout"], 5)  # 原位更新，下标保持 1
         self.assertEqual(groups[2], later)                     # 后续用户组原位不动且未被误删
+
+    def test_handler_identity_ignores_user_commands_referencing_script_or_bad_tilde(self):
+        script = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
+        self.assertFalse(codex._is_our_handler({"type": "command", "command": f"echo {script}"}, script))
+        self.assertFalse(codex._is_our_handler({"type": "command", "command": f"stat {script} --engine codex"}, script))
+        self.assertFalse(codex._is_our_handler({"type": "command", "command": f"python3 -c 'print({str(script)!r})' --engine codex"}, script))
+        self.assertFalse(codex._is_our_handler({"type": "command", "command": "python3 ~nonexistent_user_xyz_99/x.py --engine codex"}, script))
+        self.assertTrue(codex._is_our_handler(codex._hook_entry(script)["hooks"][0], script))
+
+    def test_list_codex_hooks_drains_large_stderr_and_handles_early_stdout_eof(self):
+        # 模拟子进程先往 stderr 吐 100 KB 日志再响应 JSON-RPC，验证不会管道死锁
+        flood_script = (
+            "import json, sys\n"
+            "sys.stderr.write('x' * 100000); sys.stderr.flush()\n"
+            "for line in sys.stdin:\n"
+            "    m = json.loads(line)\n"
+            "    if m.get('id') == 1:\n"
+            "        print(json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': {}}), flush=True)\n"
+            "    elif m.get('id') == 2:\n"
+            "        print(json.dumps({'jsonrpc': '2.0', 'id': 2, 'result': {'data': [{'hooks': [{'eventName': 'sessionStart'}]}]}}), flush=True)\n"
+            "        break\n"
+        )
+        real_popen = subprocess.Popen
+        with mock.patch("adapters.codex.subprocess.Popen",
+                        side_effect=lambda _cmd, **kw: real_popen([sys.executable, "-c", flood_script], **kw)):
+            hooks = codex._list_codex_hooks(self.m)
+        self.assertEqual(hooks, [{"eventName": "sessionStart"}])
+
+        # 模拟 stdout 提前关闭但子进程仍持着 stderr 存活：必须立刻报错退出，不得阻塞
+        eof_script = "import os, sys, time; sys.stderr.write('boom\\n'); sys.stderr.flush(); os.close(1); time.sleep(5)"
+        t0 = time.monotonic()
+        with mock.patch("adapters.codex.subprocess.Popen",
+                        side_effect=lambda _cmd, **kw: real_popen([sys.executable, "-c", eof_script], **kw)):
+            with self.assertRaises(RuntimeError) as ctx:
+                codex._list_codex_hooks(self.m)
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertIn("boom", str(ctx.exception))
+
+    def test_uninstall_preserves_symlinks_and_foreign_script(self):
+        self.m.codex_home.mkdir()
+        dotfiles = self.m.home / "dotfiles"
+        dotfiles.mkdir()
+        target = dotfiles / "AGENTS.md"
+        target.write_text("# 个人规则\n", encoding="utf-8")
+        agents = self.m.codex_home / "AGENTS.md"
+        agents.symlink_to(target)
+        foreign = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text("# 用户自己的脚本\n", encoding="utf-8")
+
+        res = codex.uninstall(self.m)
+        self.assertTrue(agents.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), "# 个人规则\n")
+        self.assertTrue(foreign.exists())
+        self.assertIn(common.SKIP, [level for level, _ in res])
+
+        # 写入并卸载受管区块后，软链仍保持完好
+        codex.reporting(self.m, apply=True)
+        self.assertTrue(agents.is_symlink())
+        codex.uninstall(self.m)
+        self.assertTrue(agents.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), "# 个人规则\n")
 
     def test_trust_verification_catches_untrusted_modified_disabled_missing_and_error(self):
         self.seed_user_files()
@@ -555,6 +655,27 @@ class PluginStatusTest(unittest.TestCase):
                 mock.patch("adapters.plugin_cli.run_cli", return_value=subprocess.CompletedProcess(["codex"], 0, disabled_json, "")):
             res = plugin_cli.install_plugins(cli, apply=True)
         self.assertEqual([level for level, _ in res], [common.SKIP])
+
+        # 添加市场返回非零退出码时立即停止并保留原始报错，不再盲目继续安装插件
+        absent_json = json.dumps({"installed": [], "available": []})
+        empty_markets = json.dumps({"marketplaces": []})
+        seq = [
+            subprocess.CompletedProcess(["codex"], 0, absent_json, ""),
+            subprocess.CompletedProcess(["codex"], 0, empty_markets, ""),
+            subprocess.CompletedProcess(["codex"], 3, "", "source unavailable"),
+        ]
+        seen_cmds = []
+
+        def fake_fail_add(cmd, timeout=300):
+            seen_cmds.append(cmd)
+            return seq.pop(0)
+
+        with mock.patch("adapters.plugin_cli.shutil.which", return_value="/usr/local/bin/codex"), \
+                mock.patch("adapters.plugin_cli.run_cli", side_effect=fake_fail_add):
+            res = plugin_cli.install_plugins(cli, apply=True)
+        self.assertEqual([level for level, _ in res], [common.FAIL])
+        self.assertIn("source unavailable", res[0][1])
+        self.assertEqual(len(seen_cmds), 3)  # 未继续执行 plugin add
 
 
 if __name__ == "__main__":

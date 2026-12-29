@@ -42,7 +42,7 @@
 
 ## 快速开始
 
-前提：git、python3（3.10+，只用标准库），Claude Code、Codex、Antigravity 至少装了一个。
+前提：git、python3（3.11+，只用标准库），Claude Code、Codex、Antigravity 至少装了一个。
 
 ### 1. 每台机器一次：装机器层
 
@@ -56,10 +56,10 @@ python3 ~/coding/personal/skills-scaffolding/scripts/install.py
 | 引擎 | 做什么 |
 |---|---|
 | Claude Code | 适用的 skill 链进 `~/.claude/skills`；装第三方插件；注入 MCP（user scope）。**自带的自动记忆保持开启，不动** |
-| Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、未自定时补 `project_doc_max_bytes = 65536`、关原生 `memories`；装项目记忆 SessionStart hook（体检时核验信任状态）；全局 `~/.codex/AGENTS.md` 写入记忆读写与表达风格规则（并检查是否被 `AGENTS.override.md` 遮蔽） |
+| Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、`model_auto_compact_token_limit = 400000`（与 Claude Code、Antigravity 对齐）、未自定时补 `project_doc_max_bytes = 65536`、关原生 `memories`；装项目记忆 SessionStart hook（体检时核验信任状态）；全局 `~/.codex/AGENTS.md` 写入记忆读写与表达风格规则（并检查是否被 `AGENTS.override.md` 遮蔽） |
 | Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 表达风格规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`**；在 `~/.zshrc` 的受管区块中写入 agy 自动压缩阈值（400K，与 Claude Code 对齐） |
 
-> ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义变了才需要重新信任。
+> ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义、路径或它在 `SessionStart` 数组里的位置变了才需要重新信任。
 
 ```bash
 python3 scripts/install.py --check                 # 只读体检，有缺口退出码 1
@@ -96,7 +96,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 |---|---|---|
 | **各引擎共享** | `skills/` 按 skill 根链接（`~/.agents/skills` 由 Codex 与 Antigravity 共用） | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
 | **Claude Code** | 什么都不加，自带自动记忆照常工作 | `CLAUDE.md` 里一行 `@AGENTS.md`；`.claude/settings.local.json` 的 `autoMemoryDirectory` 指向 `.memory` |
-| **Codex** | hook、记忆读写与表达风格规则、上下文 100 万、文档上限 64 KiB、关原生 memories | 不用装，hook 自己找到 `.memory/` |
+| **Codex** | hook、记忆读写与表达风格规则、上下文 100 万、自动压缩 400K、文档上限 64 KiB、关原生 memories | 不用装，hook 自己找到 `.memory/` |
 | **Antigravity** | 自有插件：记忆读写规则 + 表达风格规则 + hook；`~/.zshrc` 中的自动压缩阈值 | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
 
 项目层的内容来自 `seed/`：
@@ -152,10 +152,10 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 - **原生 memories 为什么关**：`~/.codex/memories/memory_summary.md` 整份注入每个会话，不分项目（公司项目、私人数据、别的仓库混在一起）；内容是「任务组 → 会话摘要」的流水账，到处是绝对路径；由后台两阶段批处理生成，官方原话 "Treat these files as generated state"，人和 agent 都不能当场写
 - **hook 要信任一次**：见[快速开始](#1-每台机器一次装机器层)。没信任时 hook 静默不执行；`install.py --check` 会经 `codex app-server` 的 `hooks/list` 校验真实信任与启用状态，更新 hook 时原位替换以防打乱其他 hook 的数组下标
 - **全局 `AGENTS.override.md` 会遮蔽全局 `AGENTS.md`**：若 `~/.codex/AGENTS.override.md` 非空，Codex 只读它而不读 `~/.codex/AGENTS.md`；`install.py` 会主动告警
-- **项目文档默认上限 32 KiB**：`project_doc_max_bytes` 默认 32,768 字节，较长的项目 `AGENTS.md` 会被静默截断（甚至切在 UTF-8 字符中间）；全局 `AGENTS.md` 不占项目额度。`install.py` 在未自定时默认补为 `65536`（64 KiB）
+- **项目文档默认上限 32 KiB**：`project_doc_max_bytes` 默认 32,768 字节，较长的项目 `AGENTS.md` 会被截断（甚至切在 UTF-8 字符中间，终端里容易漏看内部告警）；全局 `AGENTS.md` 不占项目额度。`install.py` 在未自定时默认补为 `65536`（64 KiB）
 - **`.agents/` 在沙盒里只读**：workspace-write 沙盒把 `.git`、`.agents`、`.codex` 设为只读，实测 `mkdir .agents` 返回 `Operation not permitted`——所以记忆目录叫 `.memory/` 而不是 `.agents/memory/`
 - **AGENTS.md 不支持引入其他文件**：`@path` 语法不存在，`project_doc_fallback_filenames` 只接受文件名不接受路径。SessionStart hook 的 `additionalContext` 是唯一能把文件内容确定性放进上下文的官方通道
-- **上下文窗口**：配置写 100 万，实际生效 = min(配置, 模型上限) × 95%。gpt-6-astra 的上限是 87.2 万，实测会话里生效的是 828,400
+- **上下文窗口与自动压缩**：窗口配置写 100 万，实际生效 = min(配置, 模型上限) × 95%（gpt-6-astra 上限 87.2 万，生效 828,400）；自动压缩阈值写 `model_auto_compact_token_limit = 400000`（400K），与 Claude Code 和 Antigravity 对齐
 - **插件列表查询必须带 `--marketplace`**：Codex 0.180.0 裸跑 `codex plugin list` 会请求远程目录，网络受限时超时挂起；`install.py` 改用 `codex plugin list --marketplace <市场> --json` 只查目标市场
 
 ### Antigravity 的几个必知差异（agy CLI 1.5.27 实测）

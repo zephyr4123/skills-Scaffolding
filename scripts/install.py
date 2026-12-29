@@ -4,7 +4,7 @@
   skill        按 skill 根链接：~/.claude/skills 供 Claude Code；~/.agents/skills 供 Codex 与 Antigravity 共用
   各引擎适配   scripts/adapters/ 下一个引擎一个模块，互不引用：
     Claude Code  第三方插件、MCP（user scope）；自带的自动记忆保持开启，不动
-    Codex        第三方插件、上下文窗口 100 万、项目文档上限 64 KiB、关原生 memories、项目记忆 SessionStart hook、全局 AGENTS.md 记忆读写与表达风格规则
+    Codex        第三方插件、上下文窗口 100 万、自动压缩 400K、项目文档上限 64 KiB、关原生 memories、项目记忆 SessionStart hook、全局 AGENTS.md 记忆读写与表达风格规则
     Antigravity  自有插件 ~/.gemini/config/plugins/skills-scaffolding（记忆读写规则 + 表达风格规则 + 项目记忆 SessionStart hook）与自动压缩阈值
 
 用法：
