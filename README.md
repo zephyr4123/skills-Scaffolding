@@ -5,7 +5,7 @@
 **个人 Agent 脚手架 —— skill 装在机器上，红线和记忆跟着项目走**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Skills](https://img.shields.io/badge/skills-23-blue)
+![Skills](https://img.shields.io/badge/skills-21-blue)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97706)
 ![Codex](https://img.shields.io/badge/Codex-supported-10A37F)
 ![Antigravity](https://img.shields.io/badge/Antigravity-supported-4285F4)
