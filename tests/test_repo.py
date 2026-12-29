@@ -80,6 +80,11 @@ class SeedTest(unittest.TestCase):
         files = {p.name for p in self.seed_mem.glob("*.md") if p.name != "MEMORY.md"}
         self.assertEqual(linked, files)
 
+    def test_seeds_carry_no_local_paths(self):
+        # 种子会随各项目提交，其中不少是公开仓库；工具自己的目录（~/.claude 等）除外
+        for p in [*self.seed_mem.glob("*.md"), common.SEED_DIR / "redlines.md"]:
+            self.assertEqual(re.findall(r"/Users/\S+|/home/\S+|~/(?!\.)\S+", p.read_text(encoding="utf-8")), [], p.name)
+
     def test_redlines_fit_the_entry_file_budget(self):
         # Claude 官方建议入口文件 200 行以内，太长遵守度下降
         lines = (common.SEED_DIR / "redlines.md").read_text(encoding="utf-8").splitlines()

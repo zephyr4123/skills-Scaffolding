@@ -116,12 +116,13 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 ## 同步规则
 
-脚手架写进项目的东西都记了内容指纹：记忆记在 frontmatter 的 `metadata.scaffold_sha`，红线记在区块开头的注释里。重跑 `init_project.py` 时：
+脚手架写进项目的东西都记了内容指纹：记忆记在 frontmatter 的 `metadata.scaffold_sha`，红线记在区块开头的注释里，`MEMORY.md` 里的索引行与同步过的种子清单记在 `.memory/.scaffold.json`（随 git 提交）。重跑 `init_project.py` 时：
 
 | 情况 | 处理 |
 |---|---|
 | 项目没改过 | 跟着脚手架更新到新版 |
 | 项目改过（人改的或 Claude 自己改的） | 跳过，在输出里列出，由你决定要不要手动合并 |
+| 项目删掉了某条种子记忆 | 不写回；要恢复，从 `.memory/.scaffold.json` 里去掉它再重跑 |
 | 脚手架撤掉了某条种子记忆 | 项目没改过就一并撤掉，改过就保留 |
 | Claude 只改了 metadata（如 `modified` 时间戳） | 不算改过 |
 

@@ -182,6 +182,112 @@ class SyncTest(ProjectCase):
         self.assertFalse((self.root / ".memory" / name).exists())
         self.assertNotIn(f"({name})", (self.root / ".memory" / "MEMORY.md").read_text(encoding="utf-8"))
 
+    # ---------- 索引行跟随种子更新 ----------
+
+    def index(self):
+        return (self.root / ".memory" / "MEMORY.md").read_text(encoding="utf-8")
+
+    def edit_index(self, old, new):
+        p = self.root / ".memory" / "MEMORY.md"
+        self.assertIn(old, p.read_text(encoding="utf-8"))
+        p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+    def seed_line(self, name):
+        text = (self.seed / "memory" / "MEMORY.md").read_text(encoding="utf-8")
+        return next(l for l in text.splitlines() if f"({name})" in l)
+
+    def test_untouched_index_line_follows_upstream(self):
+        # 真实踩过：种子正文更新了，索引里却一直留着旧说明，--check 也报不出来
+        self.init()
+        name = self.seed_names()[0]
+        old = self.seed_line(name)
+        self.edit_seed("MEMORY.md", old, f"- [新标题]({name}) — 新说明")
+        self.assertTrue(any(name in m for m in self.fixes(self.init(apply=False))))
+        self.assertIn(old, self.index())
+        self.init()
+        self.assertIn(f"- [新标题]({name}) — 新说明\n", self.index())
+        self.assertNotIn(old, self.index())
+        self.assertEqual(self.fixes(self.init()), [])
+
+    def test_project_edited_index_line_is_kept(self):
+        self.init()
+        name = self.seed_names()[0]
+        old = self.seed_line(name)
+        self.edit_index(old, f"- [精简]({name}) — 项目自己的说明")
+        self.edit_seed("MEMORY.md", old, f"- [新标题]({name}) — 新说明")
+        results = self.init()
+        self.assertIn(f"- [精简]({name}) — 项目自己的说明", self.index())
+        self.assertNotIn("新标题", self.index())
+        self.assertTrue(any(name in s and "索引" in s for s in self.skips(results)))
+
+    # ---------- 项目删掉的种子不写回 ----------
+
+    def delete_seed_memory(self, name):
+        (self.root / ".memory" / name).unlink()
+        p = self.root / ".memory" / "MEMORY.md"
+        p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if f"({name})" not in l),
+                     encoding="utf-8")
+
+    def test_memory_deleted_by_project_is_not_restored(self):
+        self.init()
+        name = self.seed_names()[0]
+        self.delete_seed_memory(name)
+        for _ in range(2):
+            results = self.init()
+            self.assertFalse((self.root / ".memory" / name).exists())
+            self.assertNotIn(f"({name})", self.index())
+            self.assertTrue(any(name in s for s in self.skips(results)))
+            self.assertEqual(self.fixes(results), [])
+
+    def test_seed_added_upstream_still_reaches_existing_project(self):
+        self.init()
+        self.delete_seed_memory(self.seed_names()[0])
+        (self.seed / "memory" / "brand-new.md").write_text(
+            "---\nname: brand-new\ndescription: d\nmetadata:\n  type: reference\n---\n\n新种子\n", encoding="utf-8")
+        with (self.seed / "memory" / "MEMORY.md").open("a", encoding="utf-8") as f:
+            f.write("- [新种子](brand-new.md) — 说明\n")
+        self.init()
+        self.assertTrue((self.root / ".memory" / "brand-new.md").exists())
+        self.assertIn("(brand-new.md)", self.index())
+
+    def test_removing_the_record_restores_a_deleted_memory(self):
+        self.init()
+        name = self.seed_names()[0]
+        self.delete_seed_memory(name)
+        record = self.root / ".memory" / ip.SEED_RECORD
+        data = json.loads(record.read_text(encoding="utf-8"))
+        del data["seeds"][name]
+        record.write_text(json.dumps(data), encoding="utf-8")
+        self.init()
+        self.assertTrue((self.root / ".memory" / name).exists())
+
+    def test_project_installed_before_records_existed(self):
+        # 老版本装的项目没有记录：删过的不写回，之后新增的种子照常拿到，改过的索引行不覆盖
+        self.init()
+        names = self.seed_names()
+        (self.root / ".memory" / ip.SEED_RECORD).unlink()
+        self.delete_seed_memory(names[0])
+        custom = f"- [精简]({names[1]}) — 项目自己的说明"
+        self.edit_index(self.seed_line(names[1]), custom)
+        (self.seed / "memory" / "brand-new.md").write_text(
+            "---\nname: brand-new\ndescription: d\nmetadata:\n  type: reference\n---\n\n新种子\n", encoding="utf-8")
+        self.init()
+        self.assertFalse((self.root / ".memory" / names[0]).exists())
+        self.assertIn(custom, self.index())
+        self.assertTrue((self.root / ".memory" / "brand-new.md").exists())
+        self.assertEqual(self.fixes(self.init()), [])
+
+    def test_broken_record_stops_seed_sync(self):
+        self.init()
+        name = self.seed_names()[0]
+        self.delete_seed_memory(name)
+        record = self.root / ".memory" / ip.SEED_RECORD
+        record.write_text("<<<<<<< 合并冲突", encoding="utf-8")
+        results = self.init()
+        self.assertTrue([m for lvl, m in results if lvl == common.FAIL])
+        self.assertFalse((self.root / ".memory" / name).exists())
+        self.assertEqual(record.read_text(encoding="utf-8"), "<<<<<<< 合并冲突")
+
     def test_redlines_follow_upstream_unless_edited(self):
         self.init()
         (self.seed / "redlines.md").write_text("# 新版红线\n", encoding="utf-8")

@@ -6,7 +6,7 @@
                 原先存在 ~/.claude/projects/ 下的本项目记忆一并搬进 .memory
   Codex、Antigravity：项目里不用装东西。两者原生读取 AGENTS.md，全局 hook 会自动找到 .memory（机器层由 install.py 负责）
 
-同步规则：脚手架写入的东西都记了指纹。重跑时项目没改过的跟着脚手架更新，改过的跳过并提示。
+同步规则：脚手架写入的东西都记了指纹。重跑时项目没改过的跟着脚手架更新，改过的跳过并提示，删掉的不写回。
 
 用法：python3 scripts/init_project.py [项目目录，默认当前目录] [--check]
 """
@@ -26,6 +26,13 @@ from common import (
     write_if_changed,
 )
 
+# 放在 .memory/ 里随 git 走：同步过哪些种子、各自索引行的指纹。
+# 文件不在时要靠它区分「项目删掉的」和「脚手架新增、还没同步过的」
+SEED_RECORD = ".scaffold.json"
+# 有记录之前就存在的种子：老项目没有记录，缺了这几条只可能是项目删的
+_SEEDS_BEFORE_RECORD = {
+    "mcp-tools.md", "skill-library.md", "skill-routing-frontend.md", "skill-routing-general.md", "skill-routing-ios.md",
+}
 REDLINES_TAG = "skills-scaffolding:redlines"
 REDLINES_NOTE = "由 skills-scaffolding 写入；可直接修改，改过后脚手架更新会跳过本段"
 # 更早期的 @import 注入（从来没生效过）；有一版把 .claude 批量替换成了 .Codex，一并认
@@ -52,6 +59,18 @@ def _shared_entry(root: Path) -> Path | None:
 
 
 # ---------- 索引 ----------
+
+def _index_line(mem: Path, filename: str) -> str | None:
+    index = mem / "MEMORY.md"
+    text = index.read_text(encoding="utf-8") if index.exists() else ""
+    return next((l for l in text.splitlines() if f"({filename})" in l), None)
+
+
+def _replace_index_line(mem: Path, old: str, new: str) -> None:
+    index = mem / "MEMORY.md"
+    lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
+    write_if_changed(index, "".join(new + l[len(old):] if l.rstrip("\r\n") == old else l for l in lines))
+
 
 def _ensure_index_line(mem: Path, filename: str, line: str) -> bool:
     index = mem / "MEMORY.md"
@@ -159,8 +178,22 @@ def _seed_state(path: Path) -> tuple[str, str | None]:
     return "ours", meta.get("scaffold_sha")
 
 
+def _read_seed_record(root: Path) -> dict[str, str | None]:
+    """{种子文件名: 脚手架写入的索引行指纹}；指纹为 None 表示索引行不是脚手架写的，或被项目改过。"""
+    path = root / ".memory" / SEED_RECORD
+    if path.exists():
+        return dict(json.loads(path.read_text(encoding="utf-8"))["seeds"])
+    agents = _shared_entry(root) or root / "AGENTS.md"
+    installed = agents.is_file() and read_block(agents.read_text(encoding="utf-8"), REDLINES_TAG) is not None
+    return dict.fromkeys(_SEEDS_BEFORE_RECORD) if installed else {}
+
+
 def sync_seed_memory(root: Path, seed: Path, apply: bool) -> list[Result]:
     mem = root / ".memory"
+    try:
+        record = _read_seed_record(root)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+        return [(FAIL, f".memory/{SEED_RECORD} 读不懂，没同步种子记忆；请修好它（多半是合并冲突）：{e!r}")]
     seed_mem = seed / "memory"
     seeds = {p.name: p for p in sorted(seed_mem.glob("*.md")) if p.name != "MEMORY.md"}
     seed_index = {}
@@ -176,21 +209,37 @@ def sync_seed_memory(root: Path, seed: Path, apply: bool) -> list[Result]:
         fields.setdefault("metadata", {}).update(origin=ORIGIN, scaffold_sha=sha)
         dst = mem / name
         state, installed_sha = _seed_state(dst)
+        if state == "missing" and name in record:
+            results.append((SKIP, f"{name}：项目删掉了这条，没有写回；要恢复就从 .memory/{SEED_RECORD} 里去掉它再重跑"))
+            continue
         if state == "foreign":
             results.append((SKIP, f"{name}：项目里已有同名记忆（不是脚手架写的），未覆盖"))
             continue
         if state == "edited":
             results.append((SKIP, f"{name}：项目改过这条记忆，未跟随脚手架更新"))
+            record.setdefault(name, None)
             continue
         if state == "missing" or installed_sha != sha:
             results.append((FIX, f"{'写入' if state == 'missing' else '更新'}记忆 {name}"))
             if apply:
                 write_if_changed(dst, render_frontmatter(fields, body))
-        if f"({name})" not in ((mem / "MEMORY.md").read_text(encoding="utf-8") if (mem / "MEMORY.md").exists() else ""):
+
+        line = seed_index.get(name, f"- [{name[:-3]}]({name})")
+        current = _index_line(mem, name)
+        if current is None:
             if state != "missing":
                 results.append((FIX, f"索引补回 {name}"))
             if apply:
-                _ensure_index_line(mem, name, seed_index.get(name, f"- [{name[:-3]}]({name})"))
+                _ensure_index_line(mem, name, line)
+        elif current != line:
+            if record.get(name) != text_sha(current):
+                results.append((SKIP, f"索引里 {name} 那行与脚手架不同，按项目自己的措辞保留"))
+                record[name] = None
+                continue
+            results.append((FIX, f"索引更新 {name}"))
+            if apply:
+                _replace_index_line(mem, current, line)
+        record[name] = text_sha(line)
 
     # 脚手架撤掉的种子：项目没改过就跟着撤，改过就留着
     for dst in sorted(mem.glob("*.md")) if mem.is_dir() else []:
@@ -205,6 +254,13 @@ def sync_seed_memory(root: Path, seed: Path, apply: bool) -> list[Result]:
         elif state == "edited":
             results.append((SKIP, f"{dst.name}：脚手架已撤掉这条，但项目改过，保留"))
 
+    record = {name: record[name] for name in sorted(record) if name in seeds}
+    path = mem / SEED_RECORD
+    text = json.dumps({"seeds": record}, indent=2) + "\n"
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        results.append((FIX, f"更新同步记录 .memory/{SEED_RECORD}"))
+        if apply:
+            write_if_changed(path, text)
     return results or [(OK, f"{len(seeds)} 条种子记忆已就位")]
 
 
