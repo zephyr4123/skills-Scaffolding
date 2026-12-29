@@ -57,7 +57,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/install.py
 |---|---|
 | Claude Code | 适用的 skill 链进 `~/.claude/skills`；装第三方插件；注入 MCP（user scope）。**自带的自动记忆保持开启，不动** |
 | Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、关原生 `memories`；装项目记忆 SessionStart hook；全局 `~/.codex/AGENTS.md` 写入记忆读写规则 |
-| Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 表达与汇报规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`**；在 `~/.zshrc` 的受管区块中写入 agy 自动压缩阈值（400K，与 Claude Code 对齐） |
+| Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 表达风格规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`**；在 `~/.zshrc` 的受管区块中写入 agy 自动压缩阈值（400K，与 Claude Code 对齐） |
 
 > ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义变了才需要重新信任。
 
@@ -97,7 +97,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 | **各引擎共享** | `skills/` 按 skill 根链接（`~/.agents/skills` 由 Codex 与 Antigravity 共用） | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
 | **Claude Code** | 什么都不加，自带自动记忆照常工作 | `CLAUDE.md` 里一行 `@AGENTS.md`；`.claude/settings.local.json` 的 `autoMemoryDirectory` 指向 `.memory` |
 | **Codex** | hook、记忆读写规则、上下文 100 万、关原生 memories | 不用装，hook 自己找到 `.memory/` |
-| **Antigravity** | 自有插件：记忆读写规则 + 表达与汇报规则 + hook；`~/.zshrc` 中的自动压缩阈值 | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
+| **Antigravity** | 自有插件：记忆读写规则 + 表达风格规则 + hook；`~/.zshrc` 中的自动压缩阈值 | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
 
 项目层的内容来自 `seed/`：
 
@@ -185,7 +185,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 | 收编一个新 MCP | `mcp/registry.json` 加条目（家目录写 `${HOME}`，凭据只记 `env_required` 键名）→ `catalog/mcp-<name>.md` 档案 → README MCP 表 + `seed/memory/mcp-tools.md` 各加一条 → 跑 `install.py` |
 | 改红线或工作习惯 | 改 `seed/redlines.md` → 发版 → 各项目重跑 `init_project.py` 同步 |
 | 改记忆读写规则（Codex 与 Antigravity 共用） | 改 `engines/project-memory/memory-rules.md` → 重跑 `install.py` |
-| 改 Antigravity 的表达与汇报规则 | 改 `engines/antigravity/reporting.md` → 重跑 `install.py --engine antigravity` → 新开对话生效 |
+| 改 Antigravity 的表达风格规则 | 改 `engines/antigravity/reporting.md` → 重跑 `install.py --engine antigravity` → 新开对话生效 |
 | 改 agy 自动压缩阈值 | 改 `scripts/adapters/antigravity.py` 的 `AUTO_COMPACT_THRESHOLD` → 重跑 `install.py --engine antigravity` → 已打开的终端 `source ~/.zshrc` 后重启 agy，`/context` 确认 |
 | 更新脚手架 | 仓库 `git pull` → 重跑 `install.py` → 各项目重跑 `init_project.py` |
 
@@ -204,7 +204,7 @@ skills/             收编的 skill，按领域分组；frontmatter 的 engines:
 seed/               项目层种子：redlines.md（红线区块）+ memory/（种子记忆，Claude 记忆格式）
 engines/            部署进各引擎的产物（脚本、规则、插件源），由 scripts/adapters/ 装配
   project-memory/   跨引擎共享的项目记忆组件：project_memory.py（SessionStart hook，--engine 选协议）+ memory-rules.md（读写规则）
-  antigravity/      Antigravity 插件源：plugin.json、hooks.json、reporting.md（表达与汇报规则，仅此引擎使用；安装时与 project-memory 装配成插件）
+  antigravity/      Antigravity 插件源：plugin.json、hooks.json、reporting.md（表达风格规则，仅此引擎使用；安装时与 project-memory 装配成插件）
 scripts/
   install.py        机器层编排：skill 按根链接，再逐个调用引擎适配器；安装 / 体检（--check）/ 卸载（--uninstall）
   adapters/         引擎适配器，一个引擎一个模块、互不引用（门禁校验）：claude_code、codex、antigravity；plugin_cli 为前两者共用的插件安装流程

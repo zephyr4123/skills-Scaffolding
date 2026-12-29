@@ -1,6 +1,6 @@
 """Antigravity 适配：本脚手架自有的插件，以及 agy 的自动压缩阈值。
 
-- 插件：把项目记忆的读写规则、表达与汇报规则、SessionStart hook 装配进 ~/.gemini/config/plugins/skills-scaffolding/。
+- 插件：把项目记忆的读写规则、表达风格规则、SessionStart hook 装配进 ~/.gemini/config/plugins/skills-scaffolding/。
   该目录整个归本脚手架所有：不改用户自己的 hooks.json 与 rules/，卸载即删除该目录，
   也可用 `agy plugin disable skills-scaffolding` 停用。
 - 自动压缩阈值：agy 只从环境变量 AGY_CLI_AUTO_COMPACT_OVERRIDE 读取（settings.json 没有对应键），
@@ -74,7 +74,7 @@ def plugin(m: Machine, apply: bool) -> list[Result]:
         results.append((FIX, f"插件 {PLUGIN_NAME}：写入 {rel}"))
         if apply:
             write_if_changed(dest, text)
-    return results or [(OK, f"插件 {PLUGIN_NAME} 已就位（记忆读写规则 + 表达与汇报规则 + SessionStart hook）")]
+    return results or [(OK, f"插件 {PLUGIN_NAME} 已就位（记忆读写规则 + 表达风格规则 + SessionStart hook）")]
 
 
 def _remove_plugin(m: Machine) -> list[Result]:
