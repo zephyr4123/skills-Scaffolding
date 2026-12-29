@@ -277,6 +277,75 @@ class SyncTest(ProjectCase):
         self.assertTrue((self.root / ".memory" / "brand-new.md").exists())
         self.assertEqual(self.fixes(self.init()), [])
 
+    def test_old_project_with_untouched_old_index_catches_up(self):
+        # 没有记录的老项目：索引行是历史上某一版种子的原文，就不算项目改过
+        self.init()
+        name = "skill-routing-general.md"
+        (self.root / ".memory" / ip.SEED_RECORD).unlink()
+        self.edit_index(self.seed_line(name), "- [通用 skill 路由](skill-routing-general.md) — "
+                        "密钥、多仓、云运维、Multica、编排、长任务、去 AI 腔用哪个 skill")
+        self.init()
+        self.assertIn(self.seed_line(name), self.index())
+        self.assertNotIn("Multica", self.index())
+        self.assertEqual(self.skips(self.init()), [])
+
+    def test_copied_redlines_do_not_count_as_installed(self):
+        # 新项目先拷了一份带红线的 AGENTS.md 再安装，种子要照常写入，哪怕 Claude 已经攒了旧记忆
+        self.init()
+        redlines = (self.root / "AGENTS.md").read_text(encoding="utf-8")
+        for with_claude_memory in (False, True):
+            shutil.rmtree(self.root / ".memory")
+            (self.root / "AGENTS.md").write_text(redlines, encoding="utf-8")
+            if with_claude_memory:
+                old = self.claude_home / "projects" / ip.claude_project_key(self.root) / "memory"
+                old.mkdir(parents=True)
+                (old / "friend.md").write_text("---\nname: friend\n---\n内容\n", encoding="utf-8")
+            self.init()
+            for name in self.seed_names():
+                self.assertTrue((self.root / ".memory" / name).exists(), (name, with_claude_memory))
+
+    def test_old_project_without_redlines_block_is_still_recognized(self):
+        self.init()
+        name = self.seed_names()[0]
+        (self.root / ".memory" / ip.SEED_RECORD).unlink()
+        (self.root / "AGENTS.md").write_text("# 项目自己的说明\n", encoding="utf-8")
+        self.delete_seed_memory(name)
+        self.init()
+        self.assertFalse((self.root / ".memory" / name).exists())
+
+    def test_dangling_index_line_of_a_deleted_memory_is_dropped(self):
+        self.init()
+        name = self.seed_names()[0]
+        (self.root / ".memory" / name).unlink()
+        self.assertTrue(any(name in m for m in self.fixes(self.init())))
+        self.assertNotIn(f"({name})", self.index())
+        self.assertEqual(self.fixes(self.init()), [])
+
+    def test_line_that_merely_mentions_a_seed_is_not_its_index_line(self):
+        self.init()
+        name = self.seed_names()[0]
+        custom = f"- [自定义](custom.md) — 参考 ({name}) 配置"
+        old = self.seed_line(name)
+        self.edit_index(old, f"{custom}\n{old}")
+        self.edit_seed("MEMORY.md", old, f"- [新标题]({name}) — 新说明")
+        self.init()
+        self.assertIn(f"- [新标题]({name}) — 新说明", self.index())
+        (self.seed / "memory" / name).unlink()
+        self.init()
+        self.assertNotIn(f"]({name})", self.index())
+        self.assertIn(custom, self.index())
+
+    def test_malformed_record_is_reported(self):
+        self.init()
+        record = self.root / ".memory" / ip.SEED_RECORD
+        for bad in ('[]', '{}', '{"seeds": ["ab"]}', '{"seeds": {"mcp-tools.md": 123}}', '{"seeds": null}'):
+            record.write_text(bad, encoding="utf-8")
+            self.assertTrue([m for lvl, m in self.init() if lvl == common.FAIL], bad)
+            self.assertEqual(record.read_text(encoding="utf-8"), bad)
+        record.unlink()
+        record.mkdir()
+        self.assertTrue([m for lvl, m in self.init() if lvl == common.FAIL])
+
     def test_broken_record_stops_seed_sync(self):
         self.init()
         name = self.seed_names()[0]
