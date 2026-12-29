@@ -16,7 +16,7 @@ RETIRED = [
     "zephyr-coding-standards", "zephyr-quality-discipline", "superpowers",
     "scaffold/", "GUIDE.md", "HABITS.md", "build-agents-md", "build-codex-manifest",
     "preflight.sh", "install.sh", ".codex-plugin", "zephyr-workflow-orchestration",
-    "engines/codex", "CODEX_DIR",
+    "engines/codex", "CODEX_DIR", "engines/antigravity/reporting.md",
 ]
 
 
@@ -89,6 +89,14 @@ class SeedTest(unittest.TestCase):
         # Claude 官方建议入口文件 200 行以内，太长遵守度下降
         lines = (common.SEED_DIR / "redlines.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 200)
+
+    def test_shared_rules_are_plain_markdown(self):
+        # 跨引擎共享规则只存纯正文，各引擎的元数据头（如 Antigravity 的 trigger）由适配器按需包装
+        reporting = common.RULES_DIR / "reporting.md"
+        self.assertTrue(reporting.is_file())
+        fields, body = common.split_frontmatter(reporting.read_text(encoding="utf-8"))
+        self.assertEqual(fields, {})
+        self.assertTrue(body.strip().startswith("## 表达风格"))
 
 
 class NoStaleReferencesTest(unittest.TestCase):

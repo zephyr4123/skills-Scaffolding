@@ -4,8 +4,8 @@
   skill        按 skill 根链接：~/.claude/skills 供 Claude Code；~/.agents/skills 供 Codex 与 Antigravity 共用
   各引擎适配   scripts/adapters/ 下一个引擎一个模块，互不引用：
     Claude Code  第三方插件、MCP（user scope）；自带的自动记忆保持开启，不动
-    Codex        第三方插件、上下文窗口 100 万、关原生 memories、项目记忆 SessionStart hook、全局 AGENTS.md 记忆读写规则
-    Antigravity  自有插件 ~/.gemini/config/plugins/skills-scaffolding（记忆读写规则 + 项目记忆 SessionStart hook）
+    Codex        第三方插件、上下文窗口 100 万、项目文档上限 64 KiB、关原生 memories、项目记忆 SessionStart hook、全局 AGENTS.md 记忆读写与表达风格规则
+    Antigravity  自有插件 ~/.gemini/config/plugins/skills-scaffolding（记忆读写规则 + 表达风格规则 + 项目记忆 SessionStart hook）与自动压缩阈值
 
 用法：
   python3 scripts/install.py                       安装 / 补缺（本机探测到的全部引擎）
@@ -140,11 +140,21 @@ def main(argv=None) -> int:
     actions = [msg for level, msg in all_results if level == ACTION]
     print()
     if args.check:
-        print(f"体检结果：{len(gaps)} 处缺口、{len(failed)} 处失败" if gaps or failed else "体检通过，环境完整。")
-        return 1 if gaps or failed else 0
+        parts = [
+            f"{n} 处{label}"
+            for n, label in ((len(gaps), "缺口"), (len(failed), "失败"), (len(actions), "需手动处理"))
+            if n
+        ]
+        print(f"体检结果：{'、'.join(parts)}" if parts else "体检通过，环境完整。")
+        return 1 if parts else 0
     for msg in actions:
         print(f"⚠️ 还需要你手动完成：{msg}")
-    print(f"完成：{len(gaps)} 处改动、{len(failed)} 处失败。" if gaps or failed else "已是最新，无改动。")
+    if gaps or failed:
+        print(f"完成：{len(gaps)} 处改动、{len(failed)} 处失败。")
+    elif actions:
+        print("无需修改文件，完成以上手动步骤后即生效。")
+    else:
+        print("已是最新，无改动。")
     return 1 if failed else 0
 
 

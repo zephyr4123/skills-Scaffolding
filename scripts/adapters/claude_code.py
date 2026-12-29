@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 
-from adapters.plugin_cli import PluginCli, install_plugins
+from adapters.plugin_cli import PluginCli, install_plugins, text_market_parser, text_plugin_parser
 from common import FAIL, FIX, OK, REPO, SKIP, Machine, Result, run_cli
 
 LABEL = "Claude Code"
@@ -15,8 +15,10 @@ PLUGIN_CLI = PluginCli(
     engine="claude-code",
     command="claude",
     install_verb="install",
-    installed_line=r"^\s*❯\s+{id}\s*$",
-    market_line=r"^\s*❯\s+{name}\s*$",
+    list_args=lambda _market: ["plugin", "list"],
+    market_list_args=("plugin", "marketplace", "list"),
+    parse_plugin=text_plugin_parser(r"^\s*❯\s+{id}\s*$"),
+    parse_market=text_market_parser(r"^\s*❯\s+{name}\s*$"),
 )
 
 

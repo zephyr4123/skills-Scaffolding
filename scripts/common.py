@@ -16,6 +16,8 @@ SKILLS_DIR = REPO / "skills"
 SEED_DIR = REPO / "seed"
 # 跨引擎共享的项目记忆组件（SessionStart hook 与读写规则），Codex 与 Antigravity 使用
 MEMORY_DIR = REPO / "engines" / "project-memory"
+# 跨引擎共享的常驻规则（纯 Markdown 正文，由各引擎适配器按需包装），Codex 与 Antigravity 使用
+RULES_DIR = REPO / "engines" / "rules"
 ENGINES = ("claude-code", "codex", "antigravity")
 # skill 根（相对家目录）→ 读取它的引擎。~/.agents/skills 由 Codex 与 Antigravity 共同读取，
 # 链进去的 skill 对两者同时可见，所以 SKILL.md 的 engines 须对同一根的引擎一并声明或一并不声明
@@ -200,8 +202,8 @@ def detect_engines(m: Machine) -> list[str]:
     return found
 
 
-def run_cli(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+def run_cli(cmd: list[str], timeout: int = 300) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
 def find_project_root(start: Path) -> Path:

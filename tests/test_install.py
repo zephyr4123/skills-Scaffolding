@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import common  # noqa: E402
 import install  # noqa: E402
-from adapters import antigravity, claude_code, codex  # noqa: E402
+from adapters import antigravity, claude_code, codex, plugin_cli  # noqa: E402
 
 USER_HOOKS = {
     "hooks": {
@@ -101,18 +101,30 @@ class CodexConfigTest(MachineCase):
     def config(self):
         return (self.m.codex_home / "config.toml").read_text(encoding="utf-8")
 
-    def test_sets_context_window_and_disables_memories_keeping_the_rest(self):
+    def test_sets_context_window_doc_limit_and_disables_memories_keeping_the_rest(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "config.toml").write_text(USER_TOML, encoding="utf-8")
         codex.config(self.m, apply=True)
         text = self.config()
         self.assertIn("model_context_window = 1000000\n", text)
+        self.assertIn("project_doc_max_bytes = 65536\n", text)
         self.assertNotIn("272000", text)
         self.assertIn("memories = false\n", text)
         self.assertIn("js_repl = false", text)
         self.assertIn('[mcp_servers.node_repl]\ncommand = "node"', text)
         # 顶层键必须仍在第一个表头之前，否则 TOML 会把它归进 [features]
         self.assertLess(text.index("model_context_window"), text.index("[features]"))
+        self.assertLess(text.index("project_doc_max_bytes"), text.index("[features]"))
+
+    def test_preserves_user_custom_project_doc_max_bytes(self):
+        self.m.codex_home.mkdir()
+        (self.m.codex_home / "config.toml").write_text(
+            "project_doc_max_bytes = 131072\n" + USER_TOML, encoding="utf-8"
+        )
+        codex.config(self.m, apply=True)
+        text = self.config()
+        self.assertIn("project_doc_max_bytes = 131072\n", text)
+        self.assertNotIn("65536", text)
 
     def test_missing_keys_and_tables_are_added(self):
         self.m.codex_home.mkdir()
@@ -120,6 +132,7 @@ class CodexConfigTest(MachineCase):
         codex.config(self.m, apply=True)
         text = self.config()
         self.assertLess(text.index("model_context_window = 1000000"), text.index("[tui]"))
+        self.assertLess(text.index("project_doc_max_bytes = 65536"), text.index("[tui]"))
         self.assertIn("[features]\nmemories = false\n", text)
 
     def test_second_run_is_noop(self):
@@ -128,6 +141,16 @@ class CodexConfigTest(MachineCase):
 
 
 class CodexMemoryTest(MachineCase):
+    def trusted_hook_item(self, *, enabled=True, trust_status="trusted"):
+        script = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
+        return [{
+            "eventName": "sessionStart",
+            "sourcePath": str((self.m.codex_home / "hooks.json").resolve()),
+            "command": codex._hook_entry(script)["hooks"][0]["command"],
+            "enabled": enabled,
+            "trustStatus": trust_status,
+        }]
+
     def seed_user_files(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "hooks.json").write_text(json.dumps(USER_HOOKS, indent=2), encoding="utf-8")
@@ -139,44 +162,134 @@ class CodexMemoryTest(MachineCase):
     def agents(self):
         return (self.m.codex_home / "AGENTS.md").read_text(encoding="utf-8")
 
+    def run_memory(self, apply=True, *, codex_bin="/usr/local/bin/codex", listed=None, list_error=None):
+        with mock.patch("adapters.codex.shutil.which", return_value=codex_bin):
+            if list_error is not None:
+                with mock.patch("adapters.codex._list_codex_hooks", side_effect=RuntimeError(list_error)):
+                    return codex.memory(self.m, apply=apply)
+            items = self.trusted_hook_item() if listed is None else listed
+            with mock.patch("adapters.codex._list_codex_hooks", return_value=items):
+                return codex.memory(self.m, apply=apply)
+
     def test_installs_hook_script_entry_and_rules(self):
         self.seed_user_files()
-        codex.memory(self.m, apply=True)
+        self.run_memory(apply=True)
         script = self.m.codex_home / "hooks" / codex.HOOK_FILENAME
         self.assertTrue(script.is_file())
         hooks = self.hooks()
         self.assertEqual(hooks["PostToolUse"], USER_HOOKS["hooks"]["PostToolUse"])
         # 用户原有组保持第 0 位：Codex 的 hook 信任记录按位置索引
         self.assertEqual(hooks["SessionStart"][0], USER_HOOKS["hooks"]["SessionStart"][0])
-        ours = [h for g in hooks["SessionStart"] for h in g["hooks"] if codex.HOOK_FILENAME in h["command"]]
+        ours = [h for g in hooks["SessionStart"] for h in g["hooks"] if codex._is_our_handler(h, script)]
         self.assertEqual(len(ours), 1)
         self.assertIn(str(script), ours[0]["command"])
         self.assertTrue(ours[0]["command"].endswith("--engine codex"))
 
     def test_hook_change_asks_user_to_trust_again(self):
         self.seed_user_files()
-        first = codex.memory(self.m, apply=True)
+        first = self.run_memory(apply=True)
         self.assertIn(common.ACTION, [level for level, _ in first])
-        self.assertNotIn(common.ACTION, [level for level, _ in codex.memory(self.m, apply=True)])
-        # 只读体检不提示动手：此时什么都还没写
-        self.assertNotIn(common.ACTION, [level for level, _ in codex.memory(common.Machine(self.m.home / "x"), apply=False)])
+        self.assertNotIn(common.ACTION, [level for level, _ in self.run_memory(apply=True)])
+        # 只读体检在 hook 尚未写入时不报需手动信任：此时应报缺口而非信任提示
+        fresh = common.Machine(self.m.home / "x")
+        self.assertNotIn(common.ACTION, [level for level, _ in codex.memory(fresh, apply=False)])
         text = self.agents()
         self.assertTrue(text.startswith("# 全局备忘\n\n回复用中文。\n"))
         self.assertIn("## 项目记忆\n", text)
         self.assertNotIn("codex-memory:begin", text)  # 研究版遗留区块被清掉
 
+    def test_reinstall_updates_in_place_without_shifting_later_user_hooks(self):
+        self.seed_user_files()
+        self.run_memory(apply=True)
+        later = {"matcher": "startup", "hooks": [{"type": "command", "command": "python3 /x/another_project_memory.py"}]}
+        data = json.loads((self.m.codex_home / "hooks.json").read_text(encoding="utf-8"))
+        # 模拟旧版定义且用户在我们后面又新增了一组（故意使用含 project_memory.py 子串的名字）
+        data["hooks"]["SessionStart"][1]["hooks"][0]["timeout"] = 3
+        data["hooks"]["SessionStart"].append(later)
+        (self.m.codex_home / "hooks.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        self.run_memory(apply=True)
+        groups = self.hooks()["SessionStart"]
+        self.assertEqual(len(groups), 3)
+        self.assertEqual(groups[0], USER_HOOKS["hooks"]["SessionStart"][0])
+        self.assertEqual(groups[1]["hooks"][0]["timeout"], 5)  # 原位更新，下标保持 1
+        self.assertEqual(groups[2], later)                     # 后续用户组原位不动且未被误删
+
+    def test_trust_verification_catches_untrusted_modified_disabled_missing_and_error(self):
+        self.seed_user_files()
+        self.run_memory(apply=True)
+        for label, listed in (
+            ("untrusted", self.trusted_hook_item(trust_status="untrusted")),
+            ("modified", self.trusted_hook_item(trust_status="modified")),
+            ("disabled", self.trusted_hook_item(enabled=False, trust_status="trusted")),
+            ("missing", []),
+        ):
+            res = self.run_memory(apply=False, listed=listed)
+            self.assertEqual([level for level, _ in res], [common.ACTION], label)
+        err = self.run_memory(apply=False, list_error="timeout")
+        self.assertEqual([level for level, _ in err], [common.FAIL])
+        no_bin = self.run_memory(apply=False, codex_bin=None)
+        self.assertEqual([level for level, _ in no_bin], [common.OK, common.SKIP])
+
     def test_second_run_is_noop(self):
         self.seed_user_files()
-        codex.memory(self.m, apply=True)
-        self.assertEqual(changed(codex.memory(self.m, apply=True)), [])
+        self.run_memory(apply=True)
+        res = self.run_memory(apply=True)
+        self.assertEqual([level for level, _ in res], [common.OK])
 
-    def test_uninstall_restores_user_files(self):
+    def test_uninstall_restores_user_files_and_warns_if_later_hooks_shift(self):
         self.seed_user_files()
-        codex.memory(self.m, apply=True)
-        codex.uninstall(self.m)
+        self.run_memory(apply=True)
+        codex.reporting(self.m, apply=True)
+        res = codex.uninstall(self.m)
+        self.assertNotIn(common.ACTION, [level for level, _ in res])
         self.assertEqual(self.hooks(), USER_HOOKS["hooks"])
         self.assertEqual(self.agents(), "# 全局备忘\n\n回复用中文。\n")
         self.assertFalse((self.m.codex_home / "hooks" / codex.HOOK_FILENAME).exists())
+
+        # 当用户后面还有 hook 时，卸载导致后续组前移，必须提示重新确认信任
+        self.run_memory(apply=True)
+        later = {"matcher": "startup", "hooks": [{"type": "command", "command": "bash /x/later.sh"}]}
+        data = json.loads((self.m.codex_home / "hooks.json").read_text(encoding="utf-8"))
+        data["hooks"]["SessionStart"].append(later)
+        (self.m.codex_home / "hooks.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        res = codex.uninstall(self.m)
+        self.assertIn(common.ACTION, [level for level, _ in res])
+        self.assertEqual(self.hooks()["SessionStart"][-1], later)
+
+
+class CodexReportingAndOverrideTest(MachineCase):
+    def test_reporting_matches_antigravity_body_without_yaml_frontmatter(self):
+        self.m.codex_home.mkdir()
+        (self.m.codex_home / "AGENTS.md").write_text("# 全局备忘\n\n回复用中文。\n", encoding="utf-8")
+        codex.reporting(self.m, apply=True)
+        antigravity.plugin(self.m, apply=True)
+
+        agents_text = (self.m.codex_home / "AGENTS.md").read_text(encoding="utf-8")
+        block = common.read_block(agents_text, codex.REPORTING_RULES_TAG)
+        self.assertIsNotNone(block)
+        codex_body, _ = block
+        self.assertNotIn("trigger: always_on", codex_body)
+
+        agy_text = (antigravity.plugin_dir(self.m) / "rules" / "reporting.md").read_text(encoding="utf-8")
+        agy_fields, agy_body = common.split_frontmatter(agy_text)
+        self.assertEqual(agy_fields.get("trigger"), "always_on")
+        self.assertEqual(codex_body.strip(), agy_body.strip())
+
+        # 重复安装无改动；卸载只移除表达风格区块
+        self.assertEqual(changed(codex.reporting(self.m, apply=True)), [])
+        codex.uninstall(self.m)
+        self.assertEqual((self.m.codex_home / "AGENTS.md").read_text(encoding="utf-8"), "# 全局备忘\n\n回复用中文。\n")
+
+    def test_non_empty_agents_override_warns(self):
+        self.m.codex_home.mkdir()
+        self.assertEqual(codex.agents_override(self.m), [])
+        override = self.m.codex_home / "AGENTS.override.md"
+        override.write_text("   \n", encoding="utf-8")
+        self.assertEqual(codex.agents_override(self.m), [])
+        override.write_text("# 覆盖规则\n", encoding="utf-8")
+        res = codex.agents_override(self.m)
+        self.assertEqual([level for level, _ in res], [common.ACTION])
 
 
 class AntigravityPluginTest(MachineCase):
@@ -189,8 +302,9 @@ class AntigravityPluginTest(MachineCase):
         self.assertEqual(json.loads((root / "plugin.json").read_text(encoding="utf-8"))["name"], "skills-scaffolding")
         self.assertEqual((root / "rules" / "AGENTS.md").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "memory-rules.md").read_text(encoding="utf-8"))
-        self.assertEqual((root / "rules" / "reporting.md").read_text(encoding="utf-8"),
-                         (antigravity.SOURCE_DIR / "reporting.md").read_text(encoding="utf-8"))
+        rep_fields, rep_body = common.split_frontmatter((root / "rules" / "reporting.md").read_text(encoding="utf-8"))
+        self.assertEqual(rep_fields.get("trigger"), "always_on")
+        self.assertEqual(rep_body.strip(), (common.RULES_DIR / "reporting.md").read_text(encoding="utf-8").strip())
         self.assertEqual((root / "project_memory.py").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "project_memory.py").read_text(encoding="utf-8"))
         # hook 以插件目录为工作目录，用相对路径调用插件内的脚本，并显式声明 Antigravity 协议
@@ -359,6 +473,13 @@ class MainTest(unittest.TestCase):
         _, out = self.run_main("--engine", "codex")
         self.assertNotIn("还需要你手动完成", out)
 
+    def test_check_fails_when_manual_action_is_pending(self):
+        self.run_main("--engine", "codex")
+        (self.home / ".codex" / "AGENTS.override.md").write_text("# 覆盖\n", encoding="utf-8")
+        code, out = self.run_main("--check", "--engine", "codex")
+        self.assertEqual(code, 1)
+        self.assertIn("需手动处理", out)
+
     def test_requested_engine_that_is_not_installed(self):
         code, out = self.run_main("--engine", "claude-code")
         self.assertEqual(code, 1)
@@ -369,21 +490,71 @@ class PluginStatusTest(unittest.TestCase):
     CLAUDE_LIST = (
         "Installed plugins:\n\n  ❯ swiftui-pro@swiftui-agent-skill\n    Version: 1.0.0\n    Status: ✔ enabled\n"
     )
-    CODEX_LIST = (
-        "PLUGIN                           STATUS              VERSION  SOURCE\n"
-        "swiftui-pro@swiftui-agent-skill  installed, enabled  2.0.0    /x\n"
-        "superpowers@claude-plugins-official  not installed           /y\n"
-    )
+    CODEX_JSON = json.dumps({
+        "installed": [
+            {"pluginId": "swiftui-pro@swiftui-agent-skill", "installed": True, "enabled": True},
+            {"pluginId": "disabled-one@demo", "installed": True, "enabled": False},
+        ],
+        "available": [
+            {"pluginId": "superpowers@claude-plugins-official", "installed": False},
+        ],
+    })
+    CODEX_MARKETS = json.dumps({
+        "marketplaces": [{"name": "swiftui-agent-skill", "root": "/x"}]
+    })
 
     def test_claude_installed(self):
         cli = claude_code.PLUGIN_CLI
-        self.assertTrue(cli.installed(self.CLAUDE_LIST, "swiftui-pro@swiftui-agent-skill"))
-        self.assertFalse(cli.installed(self.CLAUDE_LIST, "swiftui@swiftui-agent-skill"))
+        self.assertEqual(cli.parse_plugin(self.CLAUDE_LIST, "swiftui-pro@swiftui-agent-skill"), "enabled")
+        self.assertEqual(cli.parse_plugin(self.CLAUDE_LIST, "swiftui@swiftui-agent-skill"), "absent")
 
-    def test_codex_not_installed_row_is_not_a_match(self):
+    def test_codex_json_distinguishes_enabled_disabled_absent_and_invalid(self):
         cli = codex.PLUGIN_CLI
-        self.assertTrue(cli.installed(self.CODEX_LIST, "swiftui-pro@swiftui-agent-skill"))
-        self.assertFalse(cli.installed(self.CODEX_LIST, "superpowers@claude-plugins-official"))
+        self.assertEqual(cli.parse_plugin(self.CODEX_JSON, "swiftui-pro@swiftui-agent-skill"), "enabled")
+        self.assertEqual(cli.parse_plugin(self.CODEX_JSON, "disabled-one@demo"), "disabled")
+        self.assertEqual(cli.parse_plugin(self.CODEX_JSON, "superpowers@claude-plugins-official"), "absent")
+        self.assertTrue(cli.parse_market(self.CODEX_MARKETS, "swiftui-agent-skill"))
+        self.assertFalse(cli.parse_market(self.CODEX_MARKETS, "other"))
+        with self.assertRaises(ValueError):
+            cli.parse_plugin("not-json", "swiftui-pro@swiftui-agent-skill")
+
+    def test_codex_queries_scoped_marketplace_and_handles_errors(self):
+        cli = codex.PLUGIN_CLI
+        calls = []
+
+        def fake_run(cmd, timeout=300):
+            calls.append((cmd, timeout))
+            if cmd[:4] == ["codex", "plugin", "list", "--marketplace"]:
+                return subprocess.CompletedProcess(cmd, 0, self.CODEX_JSON, "")
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        with mock.patch("adapters.plugin_cli.shutil.which", return_value="/usr/local/bin/codex"), \
+                mock.patch("adapters.plugin_cli.run_cli", side_effect=fake_run):
+            res = plugin_cli.install_plugins(cli, apply=False)
+        self.assertEqual([level for level, _ in res], [common.OK])
+        self.assertEqual(calls[0][0], ["codex", "plugin", "list", "--marketplace", "swiftui-agent-skill", "--json"])
+        self.assertEqual(calls[0][1], plugin_cli.QUERY_TIMEOUT)
+
+        # 超时、非零退出码、损坏 JSON 都必须报 FAIL，绝不误判为未安装
+        for side_effect in (
+            subprocess.TimeoutExpired(["codex"], 15),
+            subprocess.CompletedProcess(["codex"], 1, "", "network error"),
+            subprocess.CompletedProcess(["codex"], 0, "not json", ""),
+        ):
+            with mock.patch("adapters.plugin_cli.shutil.which", return_value="/usr/local/bin/codex"), \
+                    mock.patch("adapters.plugin_cli.run_cli", side_effect=[side_effect]):
+                res = plugin_cli.install_plugins(cli, apply=False)
+            self.assertEqual([level for level, _ in res], [common.FAIL])
+
+        # 已安装但禁用：跳过，不覆盖用户设置
+        disabled_json = json.dumps({
+            "installed": [{"pluginId": "swiftui-pro@swiftui-agent-skill", "installed": True, "enabled": False}],
+            "available": [],
+        })
+        with mock.patch("adapters.plugin_cli.shutil.which", return_value="/usr/local/bin/codex"), \
+                mock.patch("adapters.plugin_cli.run_cli", return_value=subprocess.CompletedProcess(["codex"], 0, disabled_json, "")):
+            res = plugin_cli.install_plugins(cli, apply=True)
+        self.assertEqual([level for level, _ in res], [common.SKIP])
 
 
 if __name__ == "__main__":

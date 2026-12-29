@@ -56,7 +56,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/install.py
 | 引擎 | 做什么 |
 |---|---|
 | Claude Code | 适用的 skill 链进 `~/.claude/skills`；装第三方插件；注入 MCP（user scope）。**自带的自动记忆保持开启，不动** |
-| Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、关原生 `memories`；装项目记忆 SessionStart hook；全局 `~/.codex/AGENTS.md` 写入记忆读写规则 |
+| Codex | 适用的 skill 链进 `~/.agents/skills`；装第三方插件；`config.toml` 写 `model_context_window = 1000000`、未自定时补 `project_doc_max_bytes = 65536`、关原生 `memories`；装项目记忆 SessionStart hook（体检时核验信任状态）；全局 `~/.codex/AGENTS.md` 写入记忆读写与表达风格规则（并检查是否被 `AGENTS.override.md` 遮蔽） |
 | Antigravity | skill 与 Codex 共用 `~/.agents/skills`（Antigravity 原生读取，不另建链接）；装自有插件 `~/.gemini/config/plugins/skills-scaffolding`：记忆读写规则 + 表达风格规则 + 项目记忆 SessionStart hook。**不改用户自己的 `hooks.json` 与 `rules/`**；在 `~/.zshrc` 的受管区块中写入 agy 自动压缩阈值（400K，与 Claude Code 对齐） |
 
 > ⚠️ **Codex 装完要做一次**：打开 `codex` 输入 `/hooks`，信任 `project_memory.py`。没信任的 hook 不会执行，记忆就注入不了。以后只有 hook 定义变了才需要重新信任。
@@ -96,7 +96,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 |---|---|---|
 | **各引擎共享** | `skills/` 按 skill 根链接（`~/.agents/skills` 由 Codex 与 Antigravity 共用） | `AGENTS.md` 红线区块、`.memory/` 共享记忆 |
 | **Claude Code** | 什么都不加，自带自动记忆照常工作 | `CLAUDE.md` 里一行 `@AGENTS.md`；`.claude/settings.local.json` 的 `autoMemoryDirectory` 指向 `.memory` |
-| **Codex** | hook、记忆读写规则、上下文 100 万、关原生 memories | 不用装，hook 自己找到 `.memory/` |
+| **Codex** | hook、记忆读写与表达风格规则、上下文 100 万、文档上限 64 KiB、关原生 memories | 不用装，hook 自己找到 `.memory/` |
 | **Antigravity** | 自有插件：记忆读写规则 + 表达风格规则 + hook；`~/.zshrc` 中的自动压缩阈值 | 不用装：原生读取 `AGENTS.md`，hook 自己找到 `.memory/` |
 
 项目层的内容来自 `seed/`：
@@ -147,13 +147,16 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 判定标准是**「内容在另一个引擎上能不能真正执行」**，不是话题相不相关。拿不准一律判窄——标窄了只少推荐一次，标宽了会让人踩空。
 
 
-### Codex 的几个必知差异（codex-cli 0.162.1 实测）
+### Codex 的几个必知差异（codex-cli 0.180.0 实测）
 
 - **原生 memories 为什么关**：`~/.codex/memories/memory_summary.md` 整份注入每个会话，不分项目（公司项目、私人数据、别的仓库混在一起）；内容是「任务组 → 会话摘要」的流水账，到处是绝对路径；由后台两阶段批处理生成，官方原话 "Treat these files as generated state"，人和 agent 都不能当场写
-- **hook 要信任一次**：见[快速开始](#1-每台机器一次装机器层)。没信任时 hook 静默不执行
+- **hook 要信任一次**：见[快速开始](#1-每台机器一次装机器层)。没信任时 hook 静默不执行；`install.py --check` 会经 `codex app-server` 的 `hooks/list` 校验真实信任与启用状态，更新 hook 时原位替换以防打乱其他 hook 的数组下标
+- **全局 `AGENTS.override.md` 会遮蔽全局 `AGENTS.md`**：若 `~/.codex/AGENTS.override.md` 非空，Codex 只读它而不读 `~/.codex/AGENTS.md`；`install.py` 会主动告警
+- **项目文档默认上限 32 KiB**：`project_doc_max_bytes` 默认 32,768 字节，较长的项目 `AGENTS.md` 会被静默截断（甚至切在 UTF-8 字符中间）；全局 `AGENTS.md` 不占项目额度。`install.py` 在未自定时默认补为 `65536`（64 KiB）
 - **`.agents/` 在沙盒里只读**：workspace-write 沙盒把 `.git`、`.agents`、`.codex` 设为只读，实测 `mkdir .agents` 返回 `Operation not permitted`——所以记忆目录叫 `.memory/` 而不是 `.agents/memory/`
 - **AGENTS.md 不支持引入其他文件**：`@path` 语法不存在，`project_doc_fallback_filenames` 只接受文件名不接受路径。SessionStart hook 的 `additionalContext` 是唯一能把文件内容确定性放进上下文的官方通道
 - **上下文窗口**：配置写 100 万，实际生效 = min(配置, 模型上限) × 95%。gpt-6-astra 的上限是 87.2 万，实测会话里生效的是 828,400
+- **插件列表查询必须带 `--marketplace`**：Codex 0.180.0 裸跑 `codex plugin list` 会请求远程目录，网络受限时超时挂起；`install.py` 改用 `codex plugin list --marketplace <市场> --json` 只查目标市场
 
 ### Antigravity 的几个必知差异（agy CLI 1.5.27 实测）
 
@@ -186,7 +189,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 | 收编一个新 MCP | `mcp/registry.json` 加条目（家目录写 `${HOME}`，凭据只记 `env_required` 键名）→ `catalog/mcp-<name>.md` 档案 → README MCP 表 + `seed/memory/mcp-tools.md` 各加一条 → 跑 `install.py` |
 | 改红线或工作习惯 | 改 `seed/redlines.md` → 发版 → 各项目重跑 `init_project.py` 同步 |
 | 改记忆读写规则（Codex 与 Antigravity 共用） | 改 `engines/project-memory/memory-rules.md` → 重跑 `install.py` |
-| 改 Antigravity 的表达风格规则 | 改 `engines/antigravity/reporting.md` → 重跑 `install.py --engine antigravity` → 新开对话生效 |
+| 改表达风格规则（Codex 与 Antigravity 共用） | 改 `engines/rules/reporting.md` → 重跑 `install.py` → 新开对话生效 |
 | 改 agy 自动压缩阈值 | 改 `scripts/adapters/antigravity.py` 的 `AUTO_COMPACT_THRESHOLD` → 重跑 `install.py --engine antigravity` → 已打开的终端 `source ~/.zshrc` 后重启 agy，`/context` 确认 |
 | 更新脚手架 | 仓库 `git pull` → 重跑 `install.py` → 各项目重跑 `init_project.py` |
 
@@ -205,7 +208,8 @@ skills/             收编的 skill，按领域分组；frontmatter 的 engines:
 seed/               项目层种子：redlines.md（红线区块）+ memory/（种子记忆，Claude 记忆格式）
 engines/            部署进各引擎的产物（脚本、规则、插件源），由 scripts/adapters/ 装配
   project-memory/   跨引擎共享的项目记忆组件：project_memory.py（SessionStart hook，--engine 选协议）+ memory-rules.md（读写规则）
-  antigravity/      Antigravity 插件源：plugin.json、hooks.json、reporting.md（表达风格规则，仅此引擎使用；安装时与 project-memory 装配成插件）
+  rules/            跨引擎共享的常驻规则（纯正文）：reporting.md（表达风格，Codex 与 Antigravity 共用）
+  antigravity/      Antigravity 插件源：plugin.json、hooks.json（安装时与 project-memory、rules 装配成插件）
 scripts/
   install.py        机器层编排：skill 按根链接，再逐个调用引擎适配器；安装 / 体检（--check）/ 卸载（--uninstall）
   adapters/         引擎适配器，一个引擎一个模块、互不引用（门禁校验）：claude_code、codex、antigravity；plugin_cli 为前两者共用的插件安装流程

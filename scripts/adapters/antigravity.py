@@ -14,19 +14,22 @@ import shutil
 from pathlib import Path
 
 from common import (
-    ACTION, FIX, MEMORY_DIR, OK, REPO, SHELL, SKIP, Machine, Result,
-    read_block, remove_block, upsert_block, write_if_changed,
+    ACTION, FIX, MEMORY_DIR, OK, REPO, RULES_DIR, SHELL, SKIP, Machine, Result,
+    read_block, remove_block, render_frontmatter, upsert_block, write_if_changed,
 )
 
 LABEL = "Antigravity"
 PLUGIN_NAME = "skills-scaffolding"
 SOURCE_DIR = REPO / "engines" / "antigravity"  # 插件清单与 hook 定义的源文件
-# 插件内路径 → 源文件。hook 进程的工作目录是插件目录，hooks.json 以相对路径调用脚本
+REPORTING_FRONTMATTER = {
+    "trigger": "always_on",
+    "description": "表达风格：为读者而写、先结论后依据、取舍而不压缩、口吻平实、形式服从内容",
+}
+# 插件内路径 → 源文件（原样复制的文件）。hook 进程的工作目录是插件目录，hooks.json 以相对路径调用脚本
 PLUGIN_FILES = {
     "plugin.json": SOURCE_DIR / "plugin.json",
     "hooks.json": SOURCE_DIR / "hooks.json",
     "rules/AGENTS.md": MEMORY_DIR / "memory-rules.md",
-    "rules/reporting.md": SOURCE_DIR / "reporting.md",  # 仅针对 Gemini 的表达习惯，其他引擎不加
     "project_memory.py": MEMORY_DIR / "project_memory.py",
 }
 
@@ -61,14 +64,21 @@ def _owned(root: Path) -> bool:
         return False
 
 
+def _plugin_contents() -> dict[str, str]:
+    files = {rel: src.read_text(encoding="utf-8") for rel, src in PLUGIN_FILES.items()}
+    # 共享的表达风格源文件只存纯 Markdown 正文；Antigravity 非 AGENTS.md 的规则文件需要 trigger: always_on
+    reporting_body = (RULES_DIR / "reporting.md").read_text(encoding="utf-8")
+    files["rules/reporting.md"] = render_frontmatter(REPORTING_FRONTMATTER, "\n" + reporting_body)
+    return files
+
+
 def plugin(m: Machine, apply: bool) -> list[Result]:
     root = plugin_dir(m)
     if root.exists() and not _owned(root):
         return [(SKIP, f"{root} 已存在且不是本脚手架的插件，不接管")]
     results: list[Result] = []
-    for rel, src in PLUGIN_FILES.items():
+    for rel, text in _plugin_contents().items():
         dest = root / rel
-        text = src.read_text(encoding="utf-8")
         if dest.is_file() and dest.read_text(encoding="utf-8") == text:
             continue
         results.append((FIX, f"插件 {PLUGIN_NAME}：写入 {rel}"))
