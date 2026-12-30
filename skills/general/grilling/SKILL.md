@@ -1,6 +1,6 @@
 ---
-name: grill-me
-description: Interview the user relentlessly about a plan, design, decision, or idea until reaching a shared understanding, working through the decision tree one frontier round at a time with recommended answers. Use when the user wants to stress-test their thinking, asks to be grilled on a plan, or invokes "grill-me" / "grill me".
+name: grilling
+description: Interview the user relentlessly about a plan, design, decision, or idea until reaching a shared understanding, working through the decision tree one frontier round at a time with recommended answers. Use when the user wants to stress-test their thinking, asks to be grilled on a plan, or invokes "grilling" / "grill-me" / "grill me".
 engines: [claude-code, codex, antigravity]
 ---
 
