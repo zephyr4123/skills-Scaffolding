@@ -90,13 +90,20 @@ class SeedTest(unittest.TestCase):
         lines = (common.SEED_DIR / "redlines.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 200)
 
-    def test_shared_rules_are_plain_markdown(self):
-        # 跨引擎共享规则只存纯正文，各引擎的元数据头（如 Antigravity 的 trigger）由适配器按需包装
-        reporting = common.RULES_DIR / "reporting.md"
-        self.assertTrue(reporting.is_file())
-        fields, body = common.split_frontmatter(reporting.read_text(encoding="utf-8"))
-        self.assertEqual(fields, {})
-        self.assertTrue(body.strip().startswith("## 表达风格"))
+    def test_shared_rules_are_plain_markdown_and_registered(self):
+        # 跨引擎共享规则与 common.SHARED_RULES 一一对应，只存纯正文，各引擎的元数据头由适配器按需包装
+        files = {p.name for p in common.RULES_DIR.glob("*.md")}
+        registered = [r.filename for r in common.SHARED_RULES]
+        self.assertEqual(len(registered), len(set(registered)), "SHARED_RULES 有重复文件名")
+        self.assertEqual(files, set(registered), "engines/rules/ 与 common.SHARED_RULES 未一一对应")
+        tags = [r.codex_tag for r in common.SHARED_RULES]
+        self.assertEqual(len(tags), len(set(tags)), "SHARED_RULES 有重复 codex_tag")
+        for rule in common.SHARED_RULES:
+            raw = (common.RULES_DIR / rule.filename).read_text(encoding="utf-8")
+            fields, body = common.split_frontmatter(raw)
+            self.assertEqual(fields, {}, rule.filename)
+            self.assertTrue(body.strip().startswith("## "), rule.filename)
+            self.assertLessEqual(len(raw.encode("utf-8")), 24000, f"{rule.filename} 超过 Antigravity 单规则 24 KB 上限")
 
 
 class NoStaleReferencesTest(unittest.TestCase):

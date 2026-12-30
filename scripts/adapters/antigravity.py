@@ -1,6 +1,6 @@
 """Antigravity 适配：本脚手架自有的插件，以及 agy 的自动压缩阈值。
 
-- 插件：把项目记忆的读写规则、表达风格规则、SessionStart hook 装配进 ~/.gemini/config/plugins/skills-scaffolding/。
+- 插件：把项目记忆的读写规则、跨引擎共享常驻规则、SessionStart hook 装配进 ~/.gemini/config/plugins/skills-scaffolding/。
   该目录整个归本脚手架所有：不改用户自己的 hooks.json 与 rules/，卸载即删除该目录，
   也可用 `agy plugin disable skills-scaffolding` 停用。
 - 自动压缩阈值：agy 只从环境变量 AGY_CLI_AUTO_COMPACT_OVERRIDE 读取（settings.json 没有对应键），
@@ -14,17 +14,13 @@ import shutil
 from pathlib import Path
 
 from common import (
-    ACTION, FIX, MEMORY_DIR, OK, REPO, RULES_DIR, SHELL, SKIP, Machine, Result,
+    ACTION, FIX, MEMORY_DIR, OK, REPO, RULES_DIR, SHARED_RULES, SHELL, SKIP, Machine, Result,
     read_block, remove_block, render_frontmatter, upsert_block, write_if_changed,
 )
 
 LABEL = "Antigravity"
 PLUGIN_NAME = "skills-scaffolding"
 SOURCE_DIR = REPO / "engines" / "antigravity"  # 插件清单与 hook 定义的源文件
-REPORTING_FRONTMATTER = {
-    "trigger": "always_on",
-    "description": "表达风格：为读者而写、先结论后依据、取舍而不压缩、口吻平实、形式服从内容",
-}
 # 插件内路径 → 源文件（原样复制的文件）。hook 进程的工作目录是插件目录，hooks.json 以相对路径调用脚本
 PLUGIN_FILES = {
     "plugin.json": SOURCE_DIR / "plugin.json",
@@ -66,9 +62,11 @@ def _owned(root: Path) -> bool:
 
 def _plugin_contents() -> dict[str, str]:
     files = {rel: src.read_text(encoding="utf-8") for rel, src in PLUGIN_FILES.items()}
-    # 共享的表达风格源文件只存纯 Markdown 正文；Antigravity 非 AGENTS.md 的规则文件需要 trigger: always_on
-    reporting_body = (RULES_DIR / "reporting.md").read_text(encoding="utf-8")
-    files["rules/reporting.md"] = render_frontmatter(REPORTING_FRONTMATTER, "\n" + reporting_body)
+    # 共享规则源文件只存纯 Markdown 正文；Antigravity 非 AGENTS.md 的规则文件需要 frontmatter trigger
+    for rule in SHARED_RULES:
+        body = (RULES_DIR / rule.filename).read_text(encoding="utf-8")
+        frontmatter = {"trigger": rule.trigger, "description": rule.description}
+        files[f"rules/{rule.filename}"] = render_frontmatter(frontmatter, "\n" + body)
     return files
 
 
@@ -76,15 +74,25 @@ def plugin(m: Machine, apply: bool) -> list[Result]:
     root = plugin_dir(m)
     if root.exists() and not _owned(root):
         return [(SKIP, f"{root} 已存在且不是本脚手架的插件，不接管")]
+    expected = _plugin_contents()
     results: list[Result] = []
-    for rel, text in _plugin_contents().items():
+    for rel, text in expected.items():
         dest = root / rel
         if dest.is_file() and dest.read_text(encoding="utf-8") == text:
             continue
         results.append((FIX, f"插件 {PLUGIN_NAME}：写入 {rel}"))
         if apply:
             write_if_changed(dest, text)
-    return results or [(OK, f"插件 {PLUGIN_NAME} 已就位（记忆读写规则 + 表达风格规则 + SessionStart hook）")]
+    rules_dir = root / "rules"
+    if rules_dir.is_dir():
+        for extra in sorted(rules_dir.glob("*.md")):
+            rel = f"rules/{extra.name}"
+            if rel in expected:
+                continue
+            results.append((FIX, f"插件 {PLUGIN_NAME}：移除过期 {rel}"))
+            if apply:
+                extra.unlink()
+    return results or [(OK, f"插件 {PLUGIN_NAME} 已就位（记忆读写规则 + {len(SHARED_RULES)} 份共享规则 + SessionStart hook）")]
 
 
 def _remove_plugin(m: Machine) -> list[Result]:

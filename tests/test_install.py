@@ -309,7 +309,7 @@ class CodexMemoryTest(MachineCase):
         self.assertIn(common.SKIP, [level for level, _ in res])
 
         # 写入并卸载受管区块后，软链仍保持完好
-        codex.reporting(self.m, apply=True)
+        codex.shared_rules(self.m, apply=True)
         self.assertTrue(agents.is_symlink())
         codex.uninstall(self.m)
         self.assertTrue(agents.is_symlink())
@@ -340,7 +340,7 @@ class CodexMemoryTest(MachineCase):
     def test_uninstall_restores_user_files_and_warns_if_later_hooks_shift(self):
         self.seed_user_files()
         self.run_memory(apply=True)
-        codex.reporting(self.m, apply=True)
+        codex.shared_rules(self.m, apply=True)
         res = codex.uninstall(self.m)
         self.assertNotIn(common.ACTION, [level for level, _ in res])
         self.assertEqual(self.hooks(), USER_HOOKS["hooks"])
@@ -358,26 +358,27 @@ class CodexMemoryTest(MachineCase):
         self.assertEqual(self.hooks()["SessionStart"][-1], later)
 
 
-class CodexReportingAndOverrideTest(MachineCase):
-    def test_reporting_matches_antigravity_body_without_yaml_frontmatter(self):
+class CodexSharedRulesAndOverrideTest(MachineCase):
+    def test_shared_rules_match_antigravity_bodies_without_yaml_frontmatter(self):
         self.m.codex_home.mkdir()
         (self.m.codex_home / "AGENTS.md").write_text("# 全局备忘\n\n回复用中文。\n", encoding="utf-8")
-        codex.reporting(self.m, apply=True)
+        codex.shared_rules(self.m, apply=True)
         antigravity.plugin(self.m, apply=True)
 
         agents_text = (self.m.codex_home / "AGENTS.md").read_text(encoding="utf-8")
-        block = common.read_block(agents_text, codex.REPORTING_RULES_TAG)
-        self.assertIsNotNone(block)
-        codex_body, _ = block
-        self.assertNotIn("trigger: always_on", codex_body)
+        for rule in common.SHARED_RULES:
+            block = common.read_block(agents_text, rule.codex_tag)
+            self.assertIsNotNone(block, rule.filename)
+            codex_body, _ = block
+            self.assertNotIn("trigger: always_on", codex_body)
 
-        agy_text = (antigravity.plugin_dir(self.m) / "rules" / "reporting.md").read_text(encoding="utf-8")
-        agy_fields, agy_body = common.split_frontmatter(agy_text)
-        self.assertEqual(agy_fields.get("trigger"), "always_on")
-        self.assertEqual(codex_body.strip(), agy_body.strip())
+            agy_text = (antigravity.plugin_dir(self.m) / "rules" / rule.filename).read_text(encoding="utf-8")
+            agy_fields, agy_body = common.split_frontmatter(agy_text)
+            self.assertEqual(agy_fields.get("trigger"), rule.trigger, rule.filename)
+            self.assertEqual(codex_body.strip(), agy_body.strip(), rule.filename)
 
-        # 重复安装无改动；卸载只移除表达风格区块
-        self.assertEqual(changed(codex.reporting(self.m, apply=True)), [])
+        # 重复安装无改动；卸载只移除共享规则区块，保留用户原有内容
+        self.assertEqual(changed(codex.shared_rules(self.m, apply=True)), [])
         codex.uninstall(self.m)
         self.assertEqual((self.m.codex_home / "AGENTS.md").read_text(encoding="utf-8"), "# 全局备忘\n\n回复用中文。\n")
 
@@ -402,9 +403,10 @@ class AntigravityPluginTest(MachineCase):
         self.assertEqual(json.loads((root / "plugin.json").read_text(encoding="utf-8"))["name"], "skills-scaffolding")
         self.assertEqual((root / "rules" / "AGENTS.md").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "memory-rules.md").read_text(encoding="utf-8"))
-        rep_fields, rep_body = common.split_frontmatter((root / "rules" / "reporting.md").read_text(encoding="utf-8"))
-        self.assertEqual(rep_fields.get("trigger"), "always_on")
-        self.assertEqual(rep_body.strip(), (common.RULES_DIR / "reporting.md").read_text(encoding="utf-8").strip())
+        for rule in common.SHARED_RULES:
+            fields, body = common.split_frontmatter((root / "rules" / rule.filename).read_text(encoding="utf-8"))
+            self.assertEqual(fields.get("trigger"), rule.trigger, rule.filename)
+            self.assertEqual(body.strip(), (common.RULES_DIR / rule.filename).read_text(encoding="utf-8").strip(), rule.filename)
         self.assertEqual((root / "project_memory.py").read_text(encoding="utf-8"),
                          (common.MEMORY_DIR / "project_memory.py").read_text(encoding="utf-8"))
         # hook 以插件目录为工作目录，用相对路径调用插件内的脚本，并显式声明 Antigravity 协议
@@ -429,7 +431,18 @@ class AntigravityPluginTest(MachineCase):
         antigravity.plugin(self.m, apply=True)
         self.assertEqual(changed(antigravity.plugin(self.m, apply=True)), [])
         (self.plugin() / "rules" / "AGENTS.md").write_text("被改过\n", encoding="utf-8")
-        self.assertEqual(changed(antigravity.plugin(self.m, apply=True)), ["插件 skills-scaffolding：写入 rules/AGENTS.md"])
+        stale = self.plugin() / "rules" / "retired.md"
+        stale.write_text("过期规则\n", encoding="utf-8")
+        self.assertEqual(
+            changed(antigravity.plugin(self.m, apply=False)),
+            ["插件 skills-scaffolding：写入 rules/AGENTS.md", "插件 skills-scaffolding：移除过期 rules/retired.md"],
+        )
+        self.assertTrue(stale.exists())
+        self.assertEqual(
+            changed(antigravity.plugin(self.m, apply=True)),
+            ["插件 skills-scaffolding：写入 rules/AGENTS.md", "插件 skills-scaffolding：移除过期 rules/retired.md"],
+        )
+        self.assertFalse(stale.exists())
 
     def test_foreign_directory_with_same_name_is_not_taken_over(self):
         self.plugin().mkdir(parents=True)

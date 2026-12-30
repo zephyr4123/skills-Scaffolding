@@ -1,7 +1,7 @@
-"""Codex 适配：第三方插件、config.toml、项目记忆 SessionStart hook、全局 AGENTS.md 中的记忆读写与表达风格规则。
+"""Codex 适配：第三方插件、config.toml、项目记忆 SessionStart hook、全局 AGENTS.md 中的记忆读写与跨引擎共享规则。
 
 Codex 只自动加载 AGENTS.md 且不支持 include，项目记忆索引经 SessionStart hook 注入；
-hook 脚本与读写规则取自 engines/project-memory/，表达风格规则取自跨引擎共享的 engines/rules/。
+hook 脚本与读写规则取自 engines/project-memory/，常驻规则取自跨引擎共享的 engines/rules/。
 """
 
 import copy
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from adapters.plugin_cli import PluginCli, install_plugins
 from common import (
-    ACTION, FAIL, FIX, MEMORY_DIR, OK, RULES_DIR, SKIP, Machine, Result,
+    ACTION, FAIL, FIX, MEMORY_DIR, OK, RULES_DIR, SHARED_RULES, SKIP, Machine, Result,
     read_block, remove_block, upsert_block, write_if_changed,
 )
 
@@ -26,8 +26,6 @@ LABEL = "Codex"
 HOOK_FILENAME = "project_memory.py"
 MEMORY_RULES_TAG = "skills-scaffolding:codex-memory-rules"
 MEMORY_RULES_NOTE = "由 skills-scaffolding/scripts/install.py 写入：改源文件 engines/project-memory/memory-rules.md 后重装，不要直接改这里"
-REPORTING_RULES_TAG = "skills-scaffolding:codex-reporting-rules"
-REPORTING_RULES_NOTE = "由 skills-scaffolding/scripts/install.py 写入：改源文件 engines/rules/reporting.md 后重装，不要直接改这里"
 # 早期研究版（codex-memory-research）用的区块标记，装新版时顺手清掉
 _LEGACY_RULES_RE = re.compile(r"\n*<!-- codex-memory:begin.*?<!-- codex-memory:end -->\n?", re.S)
 _OWNED_HOOK_MARKER = "SessionStart hook：把当前项目的 .memory/MEMORY.md 索引注入会话上下文"
@@ -80,7 +78,7 @@ def install(m: Machine, apply: bool) -> list[Result]:
         install_plugins(PLUGIN_CLI, apply)
         + config(m, apply)
         + memory(m, apply)
-        + reporting(m, apply)
+        + shared_rules(m, apply)
         + agents_override(m)
     )
 
@@ -110,7 +108,8 @@ def uninstall(m: Machine) -> list[Result]:
     if agents.exists():
         original = agents.read_text(encoding="utf-8")
         text = original
-        for tag, label in ((MEMORY_RULES_TAG, "记忆读写规则"), (REPORTING_RULES_TAG, "表达风格规则")):
+        tags = [(MEMORY_RULES_TAG, "记忆读写规则")] + [(r.codex_tag, r.label) for r in SHARED_RULES]
+        for tag, label in tags:
             if read_block(text, tag):
                 text = remove_block(text, tag)
                 results.append((FIX, f"全局 AGENTS.md 移除{label}"))
@@ -528,22 +527,27 @@ def memory(m: Machine, apply: bool) -> list[Result]:
     return results or [(OK, "项目记忆 hook（已信任）与读写规则已就位")]
 
 
-# ---------- 全局表达风格规则与 override 遮蔽检查 ----------
+# ---------- 跨引擎共享常驻规则与 override 遮蔽检查 ----------
 
-def reporting(m: Machine, apply: bool) -> list[Result]:
+def shared_rules(m: Machine, apply: bool) -> list[Result]:
     agents = m.codex_home / "AGENTS.md"
-    text = agents.read_text(encoding="utf-8") if agents.exists() else ""
-    body = (RULES_DIR / "reporting.md").read_text(encoding="utf-8")
-    new = upsert_block(text, REPORTING_RULES_TAG, body, note=REPORTING_RULES_NOTE)
-    if new == text:
-        return [(OK, "全局 AGENTS.md 表达风格规则已就位")]
-    if apply:
-        _write_user_file(agents, new)
-    return [(FIX, "全局 AGENTS.md 写入表达风格规则")]
+    original = agents.read_text(encoding="utf-8") if agents.exists() else ""
+    text = original
+    results: list[Result] = []
+    for rule in SHARED_RULES:
+        body = (RULES_DIR / rule.filename).read_text(encoding="utf-8")
+        note = f"由 skills-scaffolding/scripts/install.py 写入：改源文件 engines/rules/{rule.filename} 后重装，不要直接改这里"
+        updated = upsert_block(text, rule.codex_tag, body, note=note)
+        if updated != text:
+            results.append((FIX, f"全局 AGENTS.md 写入{rule.label}"))
+            text = updated
+    if text != original and apply:
+        _write_user_file(agents, text)
+    return results or [(OK, f"全局 AGENTS.md 共享规则已就位（{len(SHARED_RULES)} 份）")]
 
 
 def agents_override(m: Machine) -> list[Result]:
     override = m.codex_home / "AGENTS.override.md"
     if override.is_file() and override.read_text(encoding="utf-8").strip():
-        return [(ACTION, f"{override} 非空，会遮蔽全局 AGENTS.md（导致记忆规则与表达风格不生效）；请合并内容后移除或清空该文件")]
+        return [(ACTION, f"{override} 非空，会遮蔽全局 AGENTS.md（导致记忆规则与共享规则不生效）；请合并内容后移除或清空该文件")]
     return []

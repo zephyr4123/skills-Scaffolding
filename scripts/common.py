@@ -18,6 +18,33 @@ SEED_DIR = REPO / "seed"
 MEMORY_DIR = REPO / "engines" / "project-memory"
 # 跨引擎共享的常驻规则（纯 Markdown 正文，由各引擎适配器按需包装），Codex 与 Antigravity 使用
 RULES_DIR = REPO / "engines" / "rules"
+
+
+@dataclass(frozen=True)
+class SharedRule:
+    """跨引擎共享常驻规则的元数据（Codex 写入全局 AGENTS.md 受管区块，Antigravity 装配进插件 rules/）。"""
+
+    filename: str
+    codex_tag: str
+    label: str
+    description: str
+    trigger: str = "always_on"
+
+
+SHARED_RULES = (
+    SharedRule(
+        filename="reporting.md",
+        codex_tag="skills-scaffolding:codex-reporting-rules",
+        label="表达风格规则",
+        description="表达风格：为读者而写、先结论后依据、短句留白、终端表格控宽与等宽对齐、口吻平实、形式服从内容",
+    ),
+    SharedRule(
+        filename="html-aesthetics.md",
+        codex_tag="skills-scaffolding:codex-html-aesthetics-rules",
+        label="HTML 视觉底线规则",
+        description="HTML 与页面视觉底线：语义色板、中文字体栈与微排版、居中版心与细线层次、防坏版与暗色适配",
+    ),
+)
 ENGINES = ("claude-code", "codex", "antigravity")
 # skill 根（相对家目录）→ 读取它的引擎。~/.agents/skills 由 Codex 与 Antigravity 共同读取，
 # 链进去的 skill 对两者同时可见，所以 SKILL.md 的 engines 须对同一根的引擎一并声明或一并不声明
