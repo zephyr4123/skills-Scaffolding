@@ -1,6 +1,6 @@
 ---
 name: skill-routing-general
-description: 密钥治理、多仓拓扑、云运维、长任务通知、公式预览、让 Antigravity 另出方案与去除 AI 写作痕迹对应的 skill
+description: 方案拷问、密钥治理、多仓拓扑、云运维、长任务通知、公式预览、让 Antigravity 另出方案与去除 AI 写作痕迹对应的 skill
 metadata:
   node_type: memory
   type: reference
@@ -8,6 +8,9 @@ metadata:
 
 下列场景**主动**调用对应 skill，无需等待用户点名。
 
+- **对方案、设计或想法做系统拷问与压力测试**（用户主动说"grill me""拷问一下这个方案""压测一下思路"或点名 `grill-me`）：`grill-me`
+  - 例外：仅由用户明确要求时触发，不主动开启
+  - 按决策树前沿层分轮批量追问，每题附推荐答案；能查出来的事实自己查，达成共识前不动手
 - **整理或审计本机密钥、判断 token 能否删除、为新机器配置凭据**：`zephyr-secrets-hygiene`
   - 按"可读取范围"分层归位，登记册须可与命令对账，提供 `withkey` 按需加载器
   - 删除前须查明实际调用方，且只隔离、不直接删除

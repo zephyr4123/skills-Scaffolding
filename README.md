@@ -5,7 +5,7 @@
 **个人 Agent 脚手架 —— skill 装在机器上，红线和记忆跟着项目走**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Skills](https://img.shields.io/badge/skills-21-blue)
+![Skills](https://img.shields.io/badge/skills-22-blue)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97706)
 ![Codex](https://img.shields.io/badge/Codex-supported-10A37F)
 ![Antigravity](https://img.shields.io/badge/Antigravity-supported-4285F4)
@@ -279,10 +279,11 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 |---|---|---|
 | [humanizer](skills/writing/humanizer/) | ⚙️CC 基于 Wikipedia「AI 写作特征」指南，检测并改写文本中 30 种 AI 腔模式（clone 自 [blader/humanizer](https://github.com/blader/humanizer)） | 编辑 AI 生成/疑似 AI 腔的文稿，去 AI 味、加人味时 |
 
-### general — 通用（7 个）
+### general — 通用（8 个）
 
 | Skill | 是干啥的 | 什么时候用 |
 |---|---|---|
+| [grill-me](skills/general/grill-me/) | 方案与思路压力测试器：把想法拆成决策树，按「前置条件已敲定」的前沿层分轮批量追问（每题编号 + 推荐答案，直接回 yes 即可采纳）；环境里能查出的事实派独立上下文 sub-agent 自己查、绝不反问人；所有分支清空且你明确确认达成共识前不动手（来自 [mattpocock/skills](https://github.com/mattpocock/skills)，MIT；合并了 `grill-me` 入口与 `grilling` 原语正文，避免跨引擎 `Skill` 工具转发失效） | 动手做复杂功能、架构选型或重要决策前，想把隐藏假设和边界条件全部逼出来对齐时（由用户主动要求或点名触发）。⚠️ 与 Antigravity 内置 `/grill-me`（一次一题点选项）不同：在 Antigravity 里敲 `/grill-me` 会走内置命令，要跑本 skill 直接在对话里点名调用即可 |
 | [zephyr-background-watch](skills/general/zephyr-background-watch/) | ⚙️CC 让外部长任务跑完主动来找你：谁会自动叫醒你谁不会、按通知次数选形状（一次性用后台 Bash / 每次发生用 Monitor）、**静默≠正常**的中间态哨兵纪律、轮询脚本工程规范（**Claude Code 专属**，自写） | 起了外部系统上的任务、CI、部署、远程队列这类不会主动通知你的长活时 |
 | [zephyr-secrets-hygiene](skills/general/zephyr-secrets-hygiene/) | 本机凭据治理：按「谁能读到」分层归位（第 0 层根本不存 → keychain → 600+按需加载 → 系统标准位 → 永不全局 export）、登记册要能机器对账、`withkey` 按需加载器；退役前查真正的调用方且不 rm 只隔离；含实测静默陷阱清单（`ssh-keygen -p` 非 TTY 下静默设空口令还照报成功等）。**不带脚本**：给扫描位置表、「只吐键名不吐值」的命令写法与加载器参考实现，让用户写进自己的环境（自写） | 整理/审计本机密钥、判断某 token 还能不能删、给新机器配凭据、或新增一份凭据要决定放哪时 |
 | [zephyr-nested-git](skills/general/zephyr-nested-git/) | 「外层协作仓 + 多个独立业务代码仓」的 nested-git 指针拓扑：外层零业务代码，只存指针 manifest（url/path/prod_branch）与协作产物，代码仓独立 clone 嵌在外层被 .gitignore 挡住、各推各的远端；指针是仓库级不是提交级，用版本关联精度换两层平台/凭据/CI 的彻底解耦。含单文件参考 CLI（红线在代码里：pull 只 ff-only、push 永不 force、fetch 失败不吞、prod_branch 漂移告警）+ 空壳 MR 四道校验 + 运维台通用纪律（dry-run 默认、写操作拒绝 all、凭据不进 argv）（自写） | 新项目要定多仓关联方式（submodule/subtree/合仓/nested 选哪个）、初始化或承接 nested 拓扑项目、给外层仓写跨仓 git 运维 CLI 时 |
@@ -388,4 +389,4 @@ plugin twostraws/swiftui-agent-skill swiftui-pro@swiftui-agent-skill claude-code
 自有内容（脚本、红线与种子记忆、zephyr- 前缀的 skill、文档）为 MIT，见 [LICENSE](LICENSE)；`skills/` 下收编的第三方 skill 沿用各自目录内的 LICENSE。
 
 **收编的第三方 skill 的版权？**
-都保留了原 LICENSE 并在索引表标注出处（emilkowalski/skills、pbakaus/impeccable、jezweb/claude-skills、blader/humanizer、anthropics/skills、arjitj2）。若你是某个 skill 的作者：愿意署名请提 issue 补出处，不希望被收录提 issue 即删。
+都保留了原 LICENSE 并在索引表标注出处（emilkowalski/skills、pbakaus/impeccable、jezweb/claude-skills、blader/humanizer、anthropics/skills、mattpocock/skills、arjitj2）。若你是某个 skill 的作者：愿意署名请提 issue 补出处，不希望被收录提 issue 即删。
