@@ -35,6 +35,15 @@ class SkillsTest(unittest.TestCase):
                 shared = declared & set(readers)
                 self.assertIn(shared, (set(), set(readers)), f"{name}：{root} 由 {readers} 共同读取，须一并声明")
 
+    def test_self_authored_antigravity_skills_fit_slash_budget(self):
+        # Antigravity 斜杠命令展开 skill 正文上限为 24,000 字节；自写 zephyr-* skill 超长会把末尾规则静默截断
+        for name, skill in common.repo_skills().items():
+            if not name.startswith("zephyr-") or "antigravity" not in common.skill_engines(skill):
+                continue
+            _, body = common.split_frontmatter((skill / "SKILL.md").read_text(encoding="utf-8"))
+            size = len(body.encode("utf-8"))
+            self.assertLessEqual(size, 24000, f"{name}/SKILL.md 正文 {size} 字节，超过 Antigravity 24,000 字节展开上限，请把脚本/长样板拆进 references/")
+
 
 class AdapterBoundaryTest(unittest.TestCase):
     """引擎适配器的边界由测试强制：一个引擎一个模块，引擎模块之间互不引用。"""
