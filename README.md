@@ -132,7 +132,7 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 
 ## 引擎适配
 
-### 哪 5 个 skill 只能在 Claude Code 上跑
+### 哪 4 个 skill 只能在 Claude Code 上跑
 
 每个 skill 的 frontmatter 都有 `engines:` 字段（CI 校验），索引和路由记忆里标 **⚙️CC**。Antigravity 与 Codex 读同一个 skill 根，能用的 skill 完全相同，`engines:` 里两者须一并声明（CI 校验）：
 
@@ -140,7 +140,6 @@ python3 ~/coding/personal/skills-scaffolding/scripts/init_project.py <项目目�
 |---|---|
 | `zephyr-background-watch` | 依赖 `Monitor` 与后台任务两个 harness 能力 |
 | `zephyr-agy-pane` | 靠后台任务退出时自动叫醒会话来通知「方案写完了」；方向也只做了 Claude 叫 Antigravity 这一个 |
-| `impeccable` | 正文 37 处硬编码 `node .claude/skills/impeccable/scripts/…`，装到 Codex 的 `.agents/skills` 下第一步就 ENOENT。**上游本体其实支持 Codex**，靠它自己的安装器改写路径，而本仓只收了裸副本——这是打包缺陷不是方法论缺陷 |
 | `design-loop` | 上游作者自己在 frontmatter 声明 `compatibility: claude-code-only`，尊重上游不擅自扩大 |
 | `humanizer` | 上游声明支持 Claude Code 与 OpenCode，未提 Codex，同样不替它扩大 |
 
@@ -254,7 +253,7 @@ python3 tests/e2e/run_e2e.py --engine antigravity --only M,G --repeat 6   # 只�
 | [emil-design-eng](skills/design/emil-design-eng/) | Emil Kowalski 的设计工程哲学：动画决策框架（是否动/缓动/时长）、组件手感细节、性能与可访问性规则（来自 [emilkowalski/skills](https://github.com/emilkowalski/skills)） | 做 Web UI 动画/交互打磨，想让界面细节有高级手感（spring、手势、popover/toast）时 |
 | [find-animation-opportunities](skills/design/find-animation-opportunities/) | 扫代码库找「该动却没动」的地方：四道闸逐条筛（一天会被看见多少次 / 动机能不能被命名 / 300ms 内做不做得完 / 会不会妨碍读数据），键盘触发和高频操作一律否决，最后只留 5~7 条，每条带 file:line 和确切的曲线、时长、属性，还强制列出「考虑过但否掉了」的名单。只读不改代码（来自 [emilkowalski/skills](https://github.com/emilkowalski/skills)） | 觉得 Web 界面太死板、想先拿一张有优先级的动效待办清单，或想搞清楚哪些地方其实**不该**加动画时；审已有动效代码走 review-animations，原生 iOS 别用 |
 | [frontend-design](skills/design/frontend-design/) | 指导生成有独特审美的前端界面：先弄清题材再设计，两遍工作法（先写设计计划、对照 brief 复核、像通用默认就重来），列出 AI 生成设计的五种典型脸让你避开，文案也当设计写（来自 [anthropics/skills](https://github.com/anthropics/skills) 2026-09-03 版，Apache-2.0） | 构建网页组件/页面/应用，希望视觉精致独特、不落俗套时 |
-| [impeccable](skills/design/impeccable/) | ⚙️CC 前端界面设计打磨全能 skill：23 个子命令覆盖构建、评审、精修、动效、配色、排版、live 浏览器实时迭代，内置反 AI 味硬标准与 slop 检测（来自 [pbakaus/impeccable](https://github.com/pbakaus/impeccable)，v3.9.1） | 设计、重构、评审或打磨任何前端 UI，尤其要摆脱"一眼 AI 生成"的平庸感、或做 a11y/性能/响应式审计时 |
+| [impeccable](skills/design/impeccable/) | 前端界面设计打磨全能 skill：24 个子命令与四模式分流（Persuade / Operate / Read / Experience），覆盖构建、评审、精修、动效、配色、排版、live 浏览器实时迭代、`DESIGN.md` 与原生 iOS/Android 屏幕，内置 Rust 检测内核与反 AI 味硬标准（来自 [pbakaus/impeccable](https://github.com/pbakaus/impeccable)，v4.13.24，已适配三引擎通用路径） | 设计、重构、评审或打磨任何前端或移动端 UI，尤其要摆脱"一眼 AI 生成"的平庸感、建 `DESIGN.md` 或做 a11y/性能/响应式审计时 |
 | [improve-animations](skills/design/improve-animations/) | 整个仓库动效代码的只读审计器：按八类逐条挑问题并回原位复核，排成优先级表让你挑，再把选中的各写成一份计划文件——精确到文件行号、目标 cubic-bezier、时长、验收怎么看，交给别的 agent（哪怕便宜模型）照着改；自己一行源码都不动（来自 [emilkowalski/skills](https://github.com/emilkowalski/skills)） | 接手一个 Web 项目觉得「动起来不对劲」、想系统过一遍并排出先改哪个时；或想把判断和改代码拆开。只审一个 diff 用 review-animations。⚠️ 它会在仓库根建 `plans/` 写文件，有推送闸门的项目先决定这目录进不进版本控制 |
 | [pick-ui-library](skills/design/pick-ui-library/) | 19 条「前端任务 → 用哪个库」的钦定对照表（toast 用 Sonner、拖拽用 dnd kit、长列表用 Virtuoso、状态用 zustand…），只给一个答案不列菜单，另附 6 条「你正在手搓一个已有库解决的问题」自查；仅覆盖 React Web（来自 [emilkowalski/skills](https://github.com/emilkowalski/skills)） | 在 React 前端项目里要新引入一个 UI 依赖、懒得自己比选时。需显式点名。⚠️ 表里只给官网不给包名，两处会装错：Base UI 的包是 `@base-ui-components/react`（裸 `base-ui` 是停更的无关包）、Virtuoso 是 `react-virtuoso` |
 | [prototype](skills/design/prototype/) | 把你描述的一个 UI 组件做成 3~5 个方向真不一样的可用版本（换配色换文案不算，必须是布局、密度、性格或交互模型上的不同答案，且每个都能真的点、真的动），全挂在同一个底部切换条上按数字键实时翻看对比；候选全程待在隔离目录碰不到生产代码，选中哪个才写进去（来自 [emilkowalski/skills](https://github.com/emilkowalski/skills)） | 手上是一个具体的小东西（toast、价格卡、某个按钮）拿不准该做成什么样，想先并排看几个真不一样的方案再拍板时；只能显式点名，仅限 Web。⚠️ 定稿后它会自删整个原型目录 |

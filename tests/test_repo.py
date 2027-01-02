@@ -122,6 +122,9 @@ class NoStaleReferencesTest(unittest.TestCase):
             rel = p.relative_to(common.REPO)
             if not p.is_file() or rel.parts[0] in (".git", "tests") or p.suffix in (".pyc", ".png", ".svg"):
                 continue
+            # 外部收编的第三方 skill（非 zephyr- 前缀）原样保留上游实现，不套用本仓重构退场词表
+            if len(rel.parts) >= 3 and rel.parts[0] == "skills" and not rel.parts[2].startswith("zephyr-"):
+                continue
             text = p.read_text(encoding="utf-8", errors="ignore")
             hits += [f"{rel}: {word}" for word in RETIRED if word in text]
         self.assertEqual(hits, [])

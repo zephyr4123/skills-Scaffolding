@@ -8,7 +8,7 @@ metadata:
 
 下列场景**主动**调用对应 skill，无需等待用户点名。四个动效 skill 仅适用于 Web，原生界面使用 `swiftui-design-principles`。
 
-- **界面设计、评审与打磨的默认入口**：`impeccable` ⚙️CC（23 个子命令，包括 craft 构建、audit 审计、polish 精修、animate 动效、live 浏览器迭代等，内置反"AI 感"的硬性标准）
+- **界面设计、评审与打磨的默认入口**：`impeccable`（24 个子命令与四模式分流，覆盖构建、审计、评审、精修、动效、live 浏览器迭代、`DESIGN.md` 与原生屏幕，内置 Rust 检测内核与反"AI 感"硬标准；Codex 下用 `$impeccable` 调用）
 - **落地页与营销站，避免 AI 默认审美**：`frontend-design`
 - **动效按任务分工**：
   - 编写过程中参考：`emil-design-eng`
